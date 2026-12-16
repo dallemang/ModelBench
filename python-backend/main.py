@@ -458,18 +458,60 @@ def content_type_to_rdflib_format(content_type, url=None):
     return "turtle"  # default guess
 
 
-def load_imports_recursive(dataset, main_source, main_base_uri, loaded_uris=None, fetch_url=None):
+_INDEX_SKIP_DIRS = {'venv', 'node_modules', '__pycache__', 'target', 'dist'}
+_INDEX_EXTENSIONS = ('.ttl', '.rdf', '.owl')
+
+
+def build_local_ontology_index(root_dir):
+    """Index every RDF file under root_dir by the owl:Ontology URI it declares.
+
+    Returns {ontology_uri: file_path}. Files are matched by content, not by
+    name or folder layout. Hidden and build/dependency folders are skipped.
+    If two files declare the same ontology URI, the first one found wins.
+    """
+    index = {}
+    for dirpath, dirnames, filenames in os.walk(root_dir):
+        dirnames[:] = [d for d in dirnames
+                       if not d.startswith('.') and d not in _INDEX_SKIP_DIRS]
+        for fn in sorted(filenames):
+            if not fn.lower().endswith(_INDEX_EXTENSIONS):
+                continue
+            path = os.path.join(dirpath, fn)
+            try:
+                g = Graph()
+                g.parse(path)
+            except Exception as e:
+                print(f"INDEX: skipping {path}: {e}", file=sys.stderr)
+                continue
+            for ont in g.subjects(RDF.type, OWL.Ontology):
+                if isinstance(ont, URIRef):
+                    uri = str(ont)
+                    if uri in index:
+                        print(f"INDEX: {uri} also declared in {path}; keeping {index[uri]}",
+                              file=sys.stderr)
+                    else:
+                        index[uri] = path
+    print(f"INDEX: {len(index)} local ontologies under {root_dir}", file=sys.stderr)
+    return index
+
+
+def load_imports_recursive(dataset, main_source, main_base_uri, loaded_uris=None, fetch_url=None,
+                           local_index=None):
     """Recursively load imports for a dataset.
 
     main_source: file path (str) if loaded from disk, or None if loaded via HTTP.
     main_base_uri: the ontology URI used as the named graph identifier.
     fetch_url: the actual URL used to fetch main_base_uri (may differ from
                main_base_uri when loaded via a mirror like GitHub raw).
+    local_index: {ontology_uri: file_path} built from main_source's folder tree.
+                 Built on the first call and passed down to nested imports.
 
     Resolution order for each owl:imports URI:
-      1. Local file relative to main_source (if main_source is a file path)
-      2. Follow Your Nose — fetch import_uri directly via HTTP
-      3. If FYN fails and fetch_url is set — resolve import relative to fetch_url
+      1. Local index — any file under main_source's folder that declares
+         that owl:Ontology URI (matched by content, any folder layout)
+      2. Local path relative to main_source (same-domain URL-path mapping)
+      3. Follow Your Nose — fetch import_uri directly via HTTP
+      4. If FYN fails and fetch_url is set — resolve import relative to fetch_url
          (handles mirrors like GitHub raw where FYN doesn't work)
     """
 
@@ -483,6 +525,10 @@ def load_imports_recursive(dataset, main_source, main_base_uri, loaded_uris=None
 
     main_graph = dataset.graph(URIRef(main_base_uri))
     imports = find_owl_imports(main_graph)
+
+    if imports and local_index is None and main_source is not None:
+        local_index = build_local_ontology_index(
+            os.path.dirname(os.path.abspath(main_source)))
 
     import_results = []
 
@@ -506,8 +552,12 @@ def load_imports_recursive(dataset, main_source, main_base_uri, loaded_uris=None
 
             actual_file_path = None
 
-            # --- Step 1: Local file resolution ---
-            if main_source is not None:
+            # --- Step 1: Local index (match by declared ontology URI) ---
+            if local_index and import_uri in local_index:
+                actual_file_path = local_index[import_uri]
+
+            # --- Step 2: Local path relative to main_source (URL-path mapping) ---
+            if actual_file_path is None and main_source is not None:
                 resolved_path, error = resolve_relative_import_path(main_source, main_base_uri, import_uri)
                 if not error:
                     if os.path.exists(resolved_path):
@@ -533,7 +583,8 @@ def load_imports_recursive(dataset, main_source, main_base_uri, loaded_uris=None
                 import_info["triples_count"] = len(import_graph)
 
                 nested_imports = load_imports_recursive(
-                    dataset, actual_file_path, import_uri, loaded_uris)
+                    dataset, actual_file_path, import_uri, loaded_uris,
+                    local_index=local_index)
                 import_info["nested_imports"] = nested_imports
                 import_results.append(import_info)
                 continue

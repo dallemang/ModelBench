@@ -131,7 +131,8 @@ export function buildTreeHtml(nodes, graphColorMap, selectionType = 'class', roo
     
     // Apply special styling for inferred (external) classes
     const inferredStyle = node.is_inferred ? 'font-style: italic; opacity: 0.7;' : '';
-    const inferredTitle = node.is_inferred ? `${node.uri} (external/inferred class)` : node.uri;
+    const qnameTitle = escapeHtml(uriToQname(node.uri));
+    const inferredTitle = node.is_inferred ? `${qnameTitle} (external/inferred class)` : qnameTitle;
 
     // Class tree only: direct instance count after the name, e.g. "Industry Sector (7)"
     const instanceCount = selectionType === 'class' && node.instance_count > 0
@@ -364,7 +365,7 @@ export function showClassDetails(classInfo) {
             // Check if this range is a class that exists in our class data
             const isClickableClass = classData[range.uri];
             if (isClickableClass) {
-              return `<a href="#" onclick="openClassFromDetails(${jsArg(range.uri)}); return false;" style="color: #007bff; text-decoration: none;" title="Click to navigate to ${range.uri}">${range.label}</a>`;
+              return `<a href="#" onclick="openClassFromDetails(${jsArg(range.uri)}); return false;" style="color: #007bff; text-decoration: none;" title="${escapeHtml(uriToQname(range.uri))}">${range.label}</a>`;
             } else {
               return range.label;
             }
@@ -395,7 +396,7 @@ export function showClassDetails(classInfo) {
   detailsContainer.innerHTML = `
     <div class="class-form active">
       ${backBarHtml()}
-      <h2 title="${classInfo.uri}">${classInfo.label}</h2>
+      <h2 title="${escapeHtml(uriToQname(classInfo.uri))}">${classInfo.label}</h2>
       <div class="class-info">
         <p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${classInfo.uri}">${classQname}</code></p>
         <h3>Properties</h3>
@@ -458,7 +459,7 @@ export async function loadClassInstancesPage(classUri, offset) {
     const qnameHtml = qname !== inst.label
       ? ` <span style="font-size: 11px; color: #666; margin-left: 8px;">${escapeHtml(qname)}</span>`
       : '';
-    return `<li style="padding: 3px 0; word-break: break-all;" title="${escapeHtml(inst.uri)}">${label}${qnameHtml}</li>`;
+    return `<li style="padding: 3px 0; word-break: break-all;" title="${escapeHtml(uriToQname(inst.uri))}">${label}${qnameHtml}</li>`;
   }).join('');
 
   const pager = data.total > data.limit ? `
@@ -486,7 +487,7 @@ function backBarHtml() {
   if (navStack.length === 0) return '';
   const prev = navStack[navStack.length - 1];
   const prevLabel = prev.type === 'class' && classData[prev.uri] ? classData[prev.uri].label : uriToQname(prev.uri);
-  return `<div style="margin-bottom: 10px;"><button onclick="navigateBack()" title="${escapeHtml(prev.uri)}">&larr; Back to ${escapeHtml(prevLabel)}</button></div>`;
+  return `<div style="margin-bottom: 10px;"><button onclick="navigateBack()" title="${escapeHtml(uriToQname(prev.uri))}">&larr; Back to ${escapeHtml(prevLabel)}</button></div>`;
 }
 
 /**
@@ -553,7 +554,7 @@ function renderTerm(term, depth = 0) {
   const external = /^https?:/.test(term.value)
     ? ` <a href="${escapeHtml(term.value)}" target="_blank" rel="noopener" title="Open ${escapeHtml(term.value)} in a new tab" style="text-decoration: none; font-size: 11px; color: #888;">&#8599;</a>`
     : '';
-  return `<a href="#" onclick="${handler}(${jsArg(term.value)}); return false;" title="${escapeHtml(term.value)}" style="color: #007bff; text-decoration: none;">${escapeHtml(term.label)}</a>${qnameHtml}${external}`;
+  return `<a href="#" onclick="${handler}(${jsArg(term.value)}); return false;" title="${escapeHtml(uriToQname(term.value))}" style="color: #007bff; text-decoration: none;">${escapeHtml(term.label)}</a>${qnameHtml}${external}`;
 }
 
 /**
@@ -617,7 +618,7 @@ export async function showResourceDetails(resourceUri) {
   detailsContainer.innerHTML = `
     <div class="class-form active">
       ${backBarHtml()}
-      <h2 title="${escapeHtml(resourceUri)}">${escapeHtml(data.label)}</h2>
+      <h2 title="${escapeHtml(qname)}">${escapeHtml(data.label)}</h2>
       <div style="margin-bottom: 10px;"><button onclick="openInExplorer(${jsArg(resourceUri)})">Open in Explorer</button></div>
       <div class="class-info">
         <p><strong>${qname !== resourceUri ? 'QName' : 'URI'}:</strong> <code style="word-break: break-all; font-size: 11px;" title="${escapeHtml(resourceUri)}">${escapeHtml(qname)}</code></p>
@@ -649,7 +650,7 @@ export function showOntologyDetails(ontologyInfo) {
   // Show basic ontology information
   detailsContainer.innerHTML = `
     <div class="class-form active">
-      <h2 title="${ontologyInfo.uri}">${ontologyInfo.label}</h2>
+      <h2 title="${escapeHtml(uriToQname(ontologyInfo.uri))}">${ontologyInfo.label}</h2>
       <div class="class-info">
         <p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${ontologyInfo.uri}">${ontologyQname}</code></p>
         ${ontologyInfo.children && ontologyInfo.children.length > 0 ? `
@@ -758,8 +759,8 @@ export function showConceptDetails(info) {
       return `<div class="property-values empty">${emptyText}</div>`;
     }
     return `<div class="property-values">${refs.map(ref => conceptData[ref.uri]
-      ? `<div><a href="#" onclick="selectConcept('${ref.uri}'); return false;" style="color: #007bff; text-decoration: none;" title="${ref.uri}">${escapeHtml(ref.label)}</a></div>`
-      : `<div title="${ref.uri}">${escapeHtml(ref.label)}</div>`
+      ? `<div><a href="#" onclick="selectConcept('${ref.uri}'); return false;" style="color: #007bff; text-decoration: none;" title="${escapeHtml(uriToQname(ref.uri))}">${escapeHtml(ref.label)}</a></div>`
+      : `<div title="${escapeHtml(uriToQname(ref.uri))}">${escapeHtml(ref.label)}</div>`
     ).join('')}</div>`;
   };
 
@@ -794,7 +795,7 @@ export function showConceptDetails(info) {
 
   detailsContainer.innerHTML = `
     <div class="class-form active">
-      <h2 title="${info.uri}">${escapeHtml(info.label)}</h2>
+      <h2 title="${escapeHtml(uriToQname(info.uri))}">${escapeHtml(info.label)}</h2>
       <div class="class-info">
         <p><strong>Type:</strong> ${typeLabel}${info.is_inferred ? ' <em>(referenced only, not described in the data)</em>' : ''}</p>
         ${qnameHtml}

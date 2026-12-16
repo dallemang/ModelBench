@@ -16,12 +16,19 @@ Use this for a self-contained ontology, or for one whose imports are published o
 
 Loads a whole folder of RDF files, resolving `owl:imports` between them.
 
-**Required structure:** somewhere inside the folder you upload, there must be a subfolder named exactly **`core`** containing a file named exactly **`ontology.ttl`**. This is your entry point — OntoBench looks for `core/ontology.ttl` and starts loading from there.
+Only the RDF files in the folder are uploaded; everything else (data, scripts, CSVs) is skipped.
+
+**Finding the entry point:** OntoBench needs one file to start from.
+
+- If the folder has a subfolder named exactly **`core`** containing **`ontology.ttl`**, that file is the entry point.
+- Otherwise, OntoBench uses the one ontology in the folder that no other file imports, such as a master file that imports everything else. If there are several such ontologies, it lists them and asks you to add a `core/ontology.ttl` (or a master file) that imports the ones you want.
+
+An explicit entry point looks like this:
 
 ```
 my-upload/
 ├── core/
-│   └── ontology.ttl     <- required entry point
+│   └── ontology.ttl     <- entry point
 ├── modules/
 │   ├── people.ttl
 │   └── locations.ttl
@@ -29,12 +36,12 @@ my-upload/
     └── terms.ttl
 ```
 
-Once it finds the entry point, OntoBench scans every `.ttl`, `.owl`, `.rdf`, `.n3`, and `.nt` file anywhere in the uploaded folder and builds a map from each file's declared ontology URI (its `owl:Ontology` / `@base` URI) to its file path. When `core/ontology.ttl` (or anything it imports) declares `owl:imports <some-uri>`, OntoBench looks up `<some-uri>` in that map and loads the matching file — regardless of what the file is named.
+Once it finds the entry point, OntoBench scans every `.ttl`, `.owl`, `.rdf`, `.n3`, and `.nt` file anywhere in the uploaded folder and builds a map from each file's declared ontology URI (its `owl:Ontology` / `@base` URI) to its file path. When the entry point (or anything it imports) declares `owl:imports <some-uri>`, OntoBench looks up `<some-uri>` in that map and loads the matching file — regardless of what the file is named.
 
-**Why you can't just upload a pile of TTL files with no structure:** RDF has no inherent "main file." A folder of `.ttl` files is just a bag of triples until something designates a starting point. The `core/ontology.ttl` convention exists purely to give OntoBench a deterministic place to start; from there, `owl:imports` chains (matched by URI, not filename) pull in the rest of the files in your folder.
+**Why a starting point matters:** RDF has no inherent "main file." A folder of `.ttl` files is just a bag of triples until something designates a starting point. From the entry point, `owl:imports` chains (matched by URI, not filename) pull in the rest of the files in your folder. Files that nothing imports are not loaded.
 
-If your ontology isn't organized this way, either:
-- Restructure so one file sits at `<folder>/core/ontology.ttl`, with everything else it imports elsewhere in the same tree, or
+If OntoBench can't pick an entry point for your folder, either:
+- Add `<folder>/core/ontology.ttl` that imports the ontologies you want, or
 - Upload just the one file you care about via **Load file...** instead (local cross-file imports won't resolve; web imports still will).
 
 **Known limitations:** files are matched by their `@base` / `owl:Ontology` URI only, not by `owl:versionIRI`. An import that names a versioned IRI misses the local map and falls back to fetching from the web. A file with neither `@base` nor an `owl:Ontology` declaration can't be reached via `owl:imports` at all.

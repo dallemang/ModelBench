@@ -63,7 +63,7 @@ docker run -p 8000:8000 ontobench
 The **File** menu has three ways in. See **Help > User Guide** in the app for details.
 
 - **Load file...** uploads one file. Imports that point at web URIs are fetched live; imports of other local files are not, because only the one file is uploaded.
-- **Load directory...** uploads a folder and resolves `owl:imports` between its files by ontology URI. The folder must contain `core/ontology.ttl` as the entry point.
+- **Load directory...** uploads a folder's RDF files and resolves `owl:imports` between them by ontology URI. The entry point is `core/ontology.ttl` if present, otherwise the one ontology in the folder that no other file imports.
 - **Load from URL...** fetches an ontology from the web and recursively follows all its `owl:imports` ("Follow Your Nose").
 
 Loads accumulate; use **File > Clear** to start over.
@@ -72,7 +72,7 @@ Loads accumulate; use **File > Clear** to start over.
 
 The `examples/CDMC/` directory contains the EDM Council's Cloud Data Management Capabilities (CDMC) ontology suite, 10 interconnected ontology files. `examples/FIBO_2025Q4/` contains the Financial Industry Business Ontology (FIBO) Production release, 220 interconnected files covering business entities, financial instruments, derivatives, indices, and more.
 
-Neither example folder has a `core/ontology.ttl` yet, so **Load directory...** won't accept them as-is. To load a whole local suite offline, add a `core/ontology.ttl` inside the folder that `owl:imports` the suite's top ontology (e.g. the URI declared in `AboutCDMC.ttl` or `AboutFIBOProd.ttl`).
+`examples/CDMC/` loads offline with **Load directory...** as-is; its entry point is `AboutCDMC.ttl`. `examples/FIBO_2025Q4/` has two top-level ontologies (`AboutFIBOProd.ttl` and `MetadataFIBO.ttl`), so to load it offline, add a `core/ontology.ttl` inside the folder that `owl:imports` the one you want (e.g. the URI declared in `AboutFIBOProd.ttl`).
 
 The easiest way to try them is to load them live:
 

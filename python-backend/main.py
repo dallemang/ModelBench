@@ -367,12 +367,59 @@ def find_entry_point(temp_dir):
     return None
 
 
+def find_root_ontology_files(uri_map):
+    """Files in the URI map whose ontology no other file in the folder imports.
+
+    These are the candidate entry points when there is no core/ontology.ttl.
+    Each file is parsed to read its owl:imports, so this costs one extra parse
+    per RDF file.
+    """
+    def norm(uri):
+        return uri.rstrip('/#')
+
+    imported = set()
+    for uri, path in uri_map.items():
+        try:
+            g = Graph()
+            g.parse(path)
+        except Exception as e:
+            print(f"Entry point scan: could not parse {path}: {e}", file=sys.stderr)
+            continue
+        for imp in g.objects(None, OWL.imports):
+            if not isinstance(imp, BNode) and norm(str(imp)) != norm(uri):
+                imported.add(norm(str(imp)))
+
+    roots = sorted(path for uri, path in uri_map.items() if norm(uri) not in imported)
+    print(f"Entry point scan: {len(roots)} root ontology file(s): "
+          f"{[os.path.basename(p) for p in roots]}", file=sys.stderr)
+    return roots
+
+
 def load_rdf_directory(temp_dir):
-    """Load an ontology from an uploaded directory tree."""
+    """Load an ontology from an uploaded directory tree.
+
+    The entry point is core/ontology.ttl if the folder has one. Otherwise it is
+    the single ontology in the folder that no other file imports (for example a
+    master file that imports everything else).
+    """
+    uri_map = build_ontology_uri_map(temp_dir)
     entry_file = find_entry_point(temp_dir)
     if entry_file is None:
-        return {"error": "No entry point found — expected a directory named 'core' containing 'ontology.ttl'"}
-    uri_map = build_ontology_uri_map(temp_dir)
+        roots = find_root_ontology_files(uri_map)
+        if len(roots) == 1:
+            entry_file = roots[0]
+            print(f"Entry point (only ontology not imported by another file): {entry_file}",
+                  file=sys.stderr)
+        elif not roots:
+            return {"error": "No entry point found: no core/ontology.ttl, and every ontology "
+                             "in the folder is imported by another one (or none declares an "
+                             "ontology IRI)."}
+        else:
+            names = ", ".join(os.path.relpath(p, temp_dir) for p in roots)
+            return {"error": f"No entry point found: no core/ontology.ttl, and {len(roots)} "
+                             f"ontologies are not imported by any other file ({names}). Add a "
+                             f"core/ontology.ttl that imports the ones you want, or a master "
+                             f"file that imports all of them."}
     result = load_rdf_file(entry_file, uri_map=uri_map)
     result['uri_map_size'] = len(uri_map)
     result['uri_map_sample'] = list(uri_map.keys())[:10]

@@ -298,16 +298,25 @@ async function loadDirectory() {
   }
 
   input.onchange = async () => {
-    const files = Array.from(input.files);
+    const allFiles = Array.from(input.files);
     input.value = '';
-    if (files.length === 0) return;
+    if (allFiles.length === 0) return;
 
-    const dirName = files[0].webkitRelativePath.split('/')[0];
+    // Only RDF files matter to the loader; skip data, scripts, etc. to keep the upload small
+    const rdfExtensions = ['.ttl', '.owl', '.rdf', '.n3', '.nt'];
+    const files = allFiles.filter(f => rdfExtensions.some(ext => f.name.toLowerCase().endsWith(ext)));
+
+    const dirName = allFiles[0].webkitRelativePath.split('/')[0];
     resetViewportState();
     const graphStats = document.getElementById('graph-stats');
-    graphStats.innerHTML = `<p>Uploading directory: ${dirName} (${files.length} files)...</p>`;
     document.getElementById('tab-container').style.display = 'block';
     switchTab('log');
+    if (files.length === 0) {
+      graphStats.innerHTML = `<p style="color: #dc3545;">No RDF files (${rdfExtensions.join(', ')}) found in ${dirName}.</p>`;
+      return;
+    }
+    const skipped = allFiles.length - files.length;
+    graphStats.innerHTML = `<p>Uploading directory: ${dirName} (${files.length} RDF files${skipped ? `, ${skipped} other files skipped` : ''})...</p>`;
 
     try {
       const form = new FormData();

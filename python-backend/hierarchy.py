@@ -69,21 +69,49 @@ def is_deprecated(dataset, resource):
                 return True
     return False
 
-def get_label(graph, resource):
-    """Get the label for a resource, falling back to local name"""
-    # Try rdfs:label first
-    labels = list(graph.objects(resource, RDFS.label))
-    if labels:
-        return str(labels[0])
-    
-    # Fall back to local name from URI
-    uri_str = str(resource)
+# ---------------------------------------------------------------------------
+# Print names. Every place that shows a resource's name goes through
+# _pick_label, so the rules live in one spot:
+#   1. the predicates in LABEL_PREDICATES, in order (first one present wins);
+#   2. among several values of that predicate, English, then en-*, then
+#      untagged, then any other language (ties broken alphabetically);
+#   3. otherwise the local name of the URI.
+# ---------------------------------------------------------------------------
+LABEL_PREDICATES = (SKOS.prefLabel, RDFS.label)
+
+
+def _local_name(uri_str):
     if '#' in uri_str:
-        return uri_str.split('#')[-1]
-    elif '/' in uri_str:
-        return uri_str.split('/')[-1]
-    else:
-        return uri_str
+        return uri_str.split('#')[-1] or uri_str
+    if '/' in uri_str:
+        return uri_str.rstrip('/').split('/')[-1] or uri_str
+    return uri_str
+
+
+def _lang_rank(literal):
+    """Label language preference: en, en-*, untagged, anything else."""
+    lang = (literal.language or "").lower()
+    if lang == "en":
+        return 0
+    if lang.startswith("en-"):
+        return 1
+    if lang == "":
+        return 2
+    return 3
+
+
+def _pick_label(objects, resource):
+    """objects(resource, predicate) -> iterable of values; see the rules above."""
+    for pred in LABEL_PREDICATES:
+        candidates = [o for o in objects(resource, pred) if isinstance(o, Literal)]
+        if candidates:
+            return str(min(candidates, key=lambda lit: (_lang_rank(lit), str(lit))))
+    return _local_name(str(resource))
+
+
+def get_label(graph, resource):
+    """Print name for a resource, looking only in one graph."""
+    return _pick_label(lambda r, p: graph.objects(r, p), resource)
 
 
 def get_class_properties(graph, class_uri):
@@ -194,19 +222,8 @@ def get_annotations(dataset, resource_uri):
 
 
 def get_label_from_dataset(dataset, resource):
-    """Get label for a resource from any graph in the dataset"""
-    # Try rdfs:label first
-    for _, _, label, _ in dataset.quads((resource, RDFS.label, None, None)):
-        return str(label)
-    
-    # Fall back to local name extraction
-    uri_str = str(resource)
-    if '#' in uri_str:
-        return uri_str.split('#')[-1]
-    elif '/' in uri_str:
-        return uri_str.split('/')[-1]
-    else:
-        return uri_str
+    """Print name for a resource, looking across every graph in the dataset."""
+    return _pick_label(lambda r, p: (o for _, _, o, _ in dataset.quads((r, p, None, None))), resource)
 
 
 def build_reverse_hierarchy_optimized(dataset, hierarchy, rel):
@@ -350,7 +367,7 @@ def build_hierarchy(dataset, types, rel, object_on_top=True):
                 if graph_source is None:
                     graph_source = str(graph.identifier)
                 if label is None:
-                    label = get_label(graph, entity)
+                    label = get_label_from_dataset(dataset, entity)
             # Collect properties from all graphs (only for classes)
             if OWL.Class in types or RDFS.Class in types:
                 properties.extend(get_class_properties(graph, entity_str))
@@ -547,39 +564,9 @@ _SKOS_NAV_PREDICATES = {
 SKOS_NO_SCHEME_URI = "urn:ontobench:skos-no-scheme"
 
 
-def _local_name(uri_str):
-    if '#' in uri_str:
-        return uri_str.split('#')[-1] or uri_str
-    if '/' in uri_str:
-        return uri_str.rstrip('/').split('/')[-1] or uri_str
-    return uri_str
-
-
-def _lang_rank(literal):
-    """Label language preference: en, en-*, untagged, anything else."""
-    lang = (literal.language or "").lower()
-    if lang == "en":
-        return 0
-    if lang.startswith("en-"):
-        return 1
-    if lang == "":
-        return 2
-    return 3
-
-
 def get_skos_label(dataset, resource):
-    """Print name for a SKOS resource.
-
-    skos:prefLabel first, then rdfs:label; within each, prefer English, then
-    untagged, then any other language. Falls back to the URI local name.
-    """
-    for pred in (SKOS.prefLabel, RDFS.label):
-        candidates = [o for _, _, o, _ in dataset.quads((resource, pred, None, None))
-                      if isinstance(o, Literal)]
-        if candidates:
-            best = min(candidates, key=lambda lit: (_lang_rank(lit), str(lit)))
-            return str(best)
-    return _local_name(str(resource))
+    """Print name for a SKOS resource (same rules as everywhere else)."""
+    return get_label_from_dataset(dataset, resource)
 
 
 def _graph_id(ctx):

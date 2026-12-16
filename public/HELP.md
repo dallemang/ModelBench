@@ -66,7 +66,17 @@ Appears next to **Class Hierarchy** whenever the loaded data contains SKOS conce
 
 - **What counts as a concept:** anything typed `skos:Concept` or an instance of a subclass of it, plus resources that appear in `skos:broader` / `skos:narrower` links or as members of a concept scheme, even if they aren't typed.
 - **Tree structure:** each `skos:ConceptScheme` is a top-level node, holding its top concepts (`skos:hasTopConcept` / `skos:topConceptOf`, or members with no broader concept). Below that, the tree follows `skos:broader` and `skos:narrower`, whichever direction the data uses. Concepts in no scheme are grouped under **[No scheme]**; if the data has no schemes at all, top concepts are the roots.
-- **Labels:** `skos:prefLabel` first, then `rdfs:label`. English is preferred, then labels with no language tag, then any other language.
+- **Labels:** the same rules as everywhere else in OntoBench (see **Names** below).
 - A concept with several broader concepts appears under each of them. Cycles in broader/narrower links are cut so the tree stays finite. Deprecated concepts (`owl:deprecated true`) are left out.
 
 Select a concept to see its scheme, broader, narrower, and related concepts (click any of them to jump there) and its other annotations. The search box above the tree finds concepts by label or URI.
+
+## Names
+
+Everywhere OntoBench shows a resource (class tree, SKOS tree, instance lists, resource pages, the Explorer, property names), it picks the name the same way:
+
+1. `skos:prefLabel`, if the resource has one;
+2. otherwise `rdfs:label`;
+3. otherwise the last part of the URI.
+
+When there are several labels, English is preferred, then labels with no language tag, then any other language.

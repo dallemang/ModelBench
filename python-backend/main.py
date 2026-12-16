@@ -1072,27 +1072,8 @@ def get_resource_description(resource_uri, value_limit=200, incoming_limit=50):
     }
 
 def get_print_name(resource):
-    """Human-readable name for a resource: rdfs:label, then skos:prefLabel, then local name.
-
-    Among several labels, prefers English, then untagged, then any other language.
-    """
-    def pick(predicate):
-        best = None
-        for _, _, label, _ in current_dataset.quads((resource, predicate, None, None)):
-            if not isinstance(label, Literal):
-                continue
-            lang = (label.language or '').lower()
-            rank = 0 if lang.startswith('en') else 1 if lang == '' else 2
-            if best is None or rank < best[0]:
-                best = (rank, str(label))
-        return best[1] if best else None
-
-    name = pick(RDFS.label) or pick(SKOS.prefLabel)
-    if name:
-        return name
-    uri_str = str(resource)
-    local = re.split(r'[#/]', uri_str.rstrip('/#'))[-1]
-    return local or uri_str
+    """Human-readable name for a resource (rules in hierarchy._pick_label)."""
+    return get_label_from_dataset(current_dataset, resource)
 
 def get_resource_links(resource_uri, limit=100):
     """Links between a resource and other named resources, in both directions, for the Explorer.

@@ -192,6 +192,17 @@ def get_current_hierarchy():
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to get hierarchy: {str(e)}")
 
+@app.get("/skos_hierarchy")
+def get_current_skos_hierarchy():
+    """Get the SKOS concept hierarchy (schemes, broader/narrower) from the dataset"""
+    try:
+        result = main.get_skos_hierarchy()
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to get SKOS hierarchy: {str(e)}")
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
+
 @app.get("/import_hierarchy")
 def get_current_import_hierarchy():
     """Get the current import hierarchy from the dataset"""

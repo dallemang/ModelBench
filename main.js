@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open } from '@tauri-apps/plugin-dialog';
 import { createClassDiagram, resetViewportState } from './js/cytoscape-renderer.js';
 import { switchTab, resetLayout, fitToScreen, debugDiagramData, setLayoutType, setHierarchyData, getCurrentLayoutType, toggleDark } from './js/ui-controls.js';
-import { buildTreeHtml, selectClass, selectOntology, toggleNode, setTreeState, getClassData, getNamespaces, countClasses } from './js/tree-builder.js';
+import { buildTreeHtml, selectClass, selectOntology, selectConcept, toggleNode, setTreeState, getClassData, getConceptData, resetConceptData, getNamespaces, countClasses } from './js/tree-builder.js';
 import { assignColorsToGraphs } from './js/color-utils.js';
 
 // Helper function to render import details recursively
@@ -254,6 +254,12 @@ async function handleLoadResponse(response, source) {
   await buildHierarchyFromBackend();
 
   try {
+    await buildSkosHierarchyFromBackend();
+  } catch (error) {
+    console.error('SKOS hierarchy failed, but continuing:', error);
+  }
+
+  try {
     await buildImportHierarchyFromBackend();
   } catch (error) {
     console.error('Import hierarchy failed, but continuing:', error);
@@ -345,7 +351,8 @@ async function closeDataset() {
         </div>
       `;
       document.getElementById('graph-stats').innerHTML = '';
-      
+      clearSkosTab();
+
       // Clear imports table
       const importsTableContainer = document.getElementById('imports-table-container');
       if (importsTableContainer) {
@@ -422,10 +429,15 @@ function navigateToClass(uri) {
   setTimeout(() => selectClass(uri), 50);
 }
 
-// Search classes by label or URI fragment, return up to 15 matches.
+// Navigate to a SKOS concept: switch to the SKOS tab then select it
+function navigateToConcept(uri) {
+  switchTab('skos');
+  setTimeout(() => selectConcept(uri), 50);
+}
+
+// Search tree nodes (classes or concepts) by label or URI fragment, return up to 15 matches.
 // Ranking: exact label match > label starts-with > label contains > URI contains
-function searchClasses(query) {
-  const data = getClassData();
+function searchNodes(data, query) {
   const q = query.toLowerCase();
   const results = [];
   for (const cls of Object.values(data)) {
@@ -440,9 +452,19 @@ function searchClasses(query) {
   return results.slice(0, 15).map(r => r.cls);
 }
 
-// Handle search input in the hierarchy tab
+// Handle search input in the class hierarchy tab
 function onClassSearch(query) {
-  const resultsDiv = document.getElementById('class-search-results');
+  showSearchResults(query, getClassData(), 'class-search-input', 'class-search-results', navigateToClass);
+}
+
+// Handle search input in the SKOS concept tab
+function onConceptSearch(query) {
+  showSearchResults(query, getConceptData(), 'concept-search-input', 'concept-search-results', navigateToConcept);
+}
+
+// Shared search dropdown for the class and SKOS tabs
+function showSearchResults(query, data, inputId, resultsId, navigate) {
+  const resultsDiv = document.getElementById(resultsId);
   if (!resultsDiv) return;
 
   if (!query.trim()) {
@@ -451,7 +473,7 @@ function onClassSearch(query) {
     return;
   }
 
-  const matches = searchClasses(query);
+  const matches = searchNodes(data, query);
   if (matches.length === 0) {
     resultsDiv.style.display = 'none';
     return;
@@ -471,9 +493,9 @@ function onClassSearch(query) {
     div.appendChild(label);
     div.appendChild(uri);
     div.onclick = () => {
-      document.getElementById('class-search-input').value = '';
+      document.getElementById(inputId).value = '';
       resultsDiv.style.display = 'none';
-      navigateToClass(cls.uri);
+      navigate(cls.uri);
     };
     resultsDiv.appendChild(div);
   });
@@ -496,6 +518,9 @@ window.setLayoutType = setLayoutType;
 window.navigateToClass = navigateToClass;
 window.getClassData = getClassData;
 window.onClassSearch = onClassSearch;
+window.selectConcept = selectConcept;
+window.navigateToConcept = navigateToConcept;
+window.onConceptSearch = onConceptSearch;
 
 // Expose state functions for debugging
 window.getClassData = getClassData;
@@ -507,6 +532,46 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Detect backend port for AI interface
   await detectBackendPort();
 });
+
+const NO_CONCEPT_SELECTED_HTML = `
+  <div class="no-selection">
+    <p>Select a concept from the hierarchy to view its details</p>
+  </div>
+`;
+
+// Hide the SKOS tab and clear its contents
+function clearSkosTab() {
+  resetConceptData();
+  document.getElementById('skos-tab-button').style.display = 'none';
+  document.getElementById('skos-tree').innerHTML = '';
+  document.getElementById('concept-details').innerHTML = NO_CONCEPT_SELECTED_HTML;
+  document.getElementById('concept-search-input').value = '';
+  document.getElementById('concept-search-results').style.display = 'none';
+}
+
+// Build the SKOS concept tab; the tab is only shown when the data has SKOS concepts
+async function buildSkosHierarchyFromBackend() {
+  clearSkosTab();
+
+  const response = await invoke('get_skos_hierarchy');
+  if (!response.success || !response.hierarchy || response.concept_count === 0) {
+    console.log('No SKOS concepts found; SKOS tab hidden');
+    return;
+  }
+
+  console.log(`Got SKOS hierarchy: ${response.concept_count} concepts, ${response.scheme_count} schemes`);
+
+  const title = document.querySelector('#tab-skos h3');
+  const conceptWord = response.concept_count === 1 ? 'concept' : 'concepts';
+  const schemeWord = response.scheme_count === 1 ? 'scheme' : 'schemes';
+  title.textContent = response.scheme_count > 0
+    ? `Concept Hierarchy (${response.concept_count} ${conceptWord} in ${response.scheme_count} ${schemeWord})`
+    : `Concept Hierarchy (${response.concept_count} ${conceptWord})`;
+
+  const graphColorMap = assignColorsToGraphs(response.hierarchy);
+  document.getElementById('skos-tree').innerHTML = buildTreeHtml(response.hierarchy, graphColorMap, 'concept');
+  document.getElementById('skos-tab-button').style.display = '';
+}
 
 // Function to build hierarchy and diagram from backend
 async function buildHierarchyFromBackend() {

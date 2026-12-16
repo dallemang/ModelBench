@@ -259,6 +259,12 @@ async fn get_hierarchy() -> Result<HttpResponse, String> {
 }
 
 #[tauri::command]
+async fn get_skos_hierarchy() -> Result<HttpResponse, String> {
+    let response = make_http_request("GET", "/skos_hierarchy", None).await?;
+    Ok(HttpResponse { data: response })
+}
+
+#[tauri::command]
 async fn get_import_hierarchy() -> Result<HttpResponse, String> {
     let response = make_http_request("GET", "/import_hierarchy", None).await?;
     Ok(HttpResponse { data: response })
@@ -285,6 +291,7 @@ pub fn run() {
         query_graph, 
         add_triple, 
         get_hierarchy,
+        get_skos_hierarchy,
         get_import_hierarchy,
         clear_dataset,
         get_backend_port

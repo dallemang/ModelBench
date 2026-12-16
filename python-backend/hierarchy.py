@@ -490,9 +490,40 @@ def build_hierarchy(dataset, types, rel, object_on_top=True):
     return root_entities
 
 
+def count_direct_instances(dataset):
+    """{class_uri: number of distinct named resources with rdf:type that class}.
+
+    Direct instances only (no subclass roll-up) and blank nodes are not
+    counted, matching the "total" of get_class_instances in main.py.
+    """
+    from collections import defaultdict
+    members = defaultdict(set)
+    for s, _, o, _ in dataset.quads((None, RDF.type, None, None)):
+        if isinstance(s, URIRef) and isinstance(o, URIRef):
+            members[str(o)].add(s)
+    return {cls: len(subjects) for cls, subjects in members.items()}
+
+
 def build_class_hierarchy_from_dataset(dataset):
-    """Build a hierarchical tree structure of classes from all graphs in dataset"""
-    return build_hierarchy(dataset, [OWL.Class, RDFS.Class], RDFS.subClassOf, object_on_top=True)
+    """Build a hierarchical tree structure of classes from all graphs in dataset.
+
+    Each node gets "instance_count": its number of direct named instances.
+    """
+    roots = build_hierarchy(dataset, [OWL.Class, RDFS.Class], RDFS.subClassOf, object_on_top=True)
+
+    counts = count_direct_instances(dataset)
+    seen = set()  # nodes are shared between parents; visit each once
+
+    def annotate(nodes):
+        for node in nodes:
+            if id(node) in seen:
+                continue
+            seen.add(id(node))
+            node["instance_count"] = counts.get(node["uri"], 0)
+            annotate(node["children"])
+
+    annotate(roots)
+    return roots
 
 
 def build_import_hierarchy_from_dataset(dataset):

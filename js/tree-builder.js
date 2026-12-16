@@ -132,11 +132,16 @@ export function buildTreeHtml(nodes, graphColorMap, selectionType = 'class', roo
     // Apply special styling for inferred (external) classes
     const inferredStyle = node.is_inferred ? 'font-style: italic; opacity: 0.7;' : '';
     const inferredTitle = node.is_inferred ? `${node.uri} (external/inferred class)` : node.uri;
-    
+
+    // Class tree only: direct instance count after the name, e.g. "Industry Sector (7)"
+    const instanceCount = selectionType === 'class' && node.instance_count > 0
+      ? ` <span class="instance-count" style="font-weight: normal;" title="${node.instance_count} direct instance${node.instance_count === 1 ? '' : 's'}">(${node.instance_count})</span>`
+      : '';
+
     return `
       <div class="tree-node">
         <span class="tree-toggle" onclick="toggleNode(this)">${toggleSymbol}</span>
-        <span class="tree-label" title="${inferredTitle}" onclick="${clickFunction}('${node.uri}')" style="color: ${textColor}; font-weight: bold; ${inferredStyle}">${node.label}</span>
+        <span class="tree-label" title="${inferredTitle}" onclick="${clickFunction}('${node.uri}')" style="color: ${textColor}; font-weight: bold; ${inferredStyle}">${node.label}${instanceCount}</span>
         ${hasChildren ? `<div class="tree-children collapsed">${childrenHtml}</div>` : ''}
       </div>
     `;

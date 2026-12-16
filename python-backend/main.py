@@ -960,7 +960,8 @@ def load_rdf_file(file_path, uri_map=None):
 def get_class_instances(class_uri, offset=0, limit=25):
     """Return one page of the direct instances (rdf:type) of a class, across all graphs.
 
-    Instances are sorted by label (then URI) so pages are stable. Blank-node
+    Instances with a skos:notation come first, in notation order (numbers
+    compared as numbers); the rest follow in URI order. Blank-node
     instances are counted separately and not listed, since they can't be
     identified or navigated to.
     """
@@ -978,8 +979,19 @@ def get_class_instances(class_uri, offset=0, limit=25):
     for s, _, _, _ in current_dataset.quads((None, RDF.type, cls, None)):
         (blanks if isinstance(s, BNode) else named).add(s)
 
-    labelled = [(get_label_from_dataset(current_dataset, s), str(s)) for s in named]
-    labelled.sort(key=lambda t: (t[0].casefold(), t[1]))
+    def natural(text):
+        # "2" before "10": split runs of digits out and compare them as numbers.
+        return [(0, int(part), "") if part.isdigit() else (1, 0, part.casefold())
+                for part in re.split(r'(\d+)', text) if part]
+
+    def sort_key(s):
+        notations = [str(o) for _, _, o, _ in current_dataset.quads((s, SKOS.notation, None, None))]
+        if notations:
+            return (0, natural(min(notations, key=natural)), str(s))
+        return (1, [], str(s))
+
+    ordered = sorted(named, key=sort_key)
+    labelled = [(get_label_from_dataset(current_dataset, s), str(s)) for s in ordered]
     page = labelled[offset:offset + limit]
 
     return {

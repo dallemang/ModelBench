@@ -22,6 +22,7 @@ export default defineConfig(async () => ({
       '/graph_info': 'http://localhost:8000',
       '/clear_dataset': 'http://localhost:8000',
       '/hierarchy': 'http://localhost:8000',
+      '/skos_hierarchy': 'http://localhost:8000',
       '/import_hierarchy': 'http://localhost:8000',
       '/query': 'http://localhost:8000',
       '/add_triple': 'http://localhost:8000',

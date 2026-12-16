@@ -774,6 +774,7 @@
       <div class="tab-container" id="tab-container" style="display: none;">
         <div class="tab-nav">
           <button class="tab-button active" onclick="switchTab('hierarchy')">Class Hierarchy</button>
+          <button class="tab-button" id="skos-tab-button" style="display: none;" onclick="switchTab('skos')">SKOS Concepts</button>
           <button class="tab-button" onclick="switchTab('import-hierarchy')">Import Hierarchy</button>
           <button class="tab-button" onclick="switchTab('imports-table')">Import Details</button>
           <button class="tab-button" onclick="switchTab('diagram')">Class Diagram</button>
@@ -808,6 +809,29 @@
             </div>
           </div>
           
+          <!-- SKOS Concept Hierarchy Tab (shown only when the data has SKOS concepts) -->
+          <div id="tab-skos" class="tab-pane">
+            <div style="position: relative; margin-bottom: 10px;">
+              <input type="text" id="concept-search-input" placeholder="Search concepts by label or URI..."
+                oninput="onConceptSearch(this.value)"
+                style="width: 100%; padding: 7px 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; font-size: 13px;">
+              <div id="concept-search-results" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid #ddd; border-top: none; border-radius: 0 0 4px 4px; max-height: 220px; overflow-y: auto; z-index: 200; box-shadow: 0 4px 8px rgba(0,0,0,0.12);"></div>
+            </div>
+            <div class="split-panel">
+              <div class="left-panel">
+                <h3>Concept Hierarchy</h3>
+                <div id="skos-tree" class="tree"></div>
+              </div>
+              <div class="right-panel">
+                <div id="concept-details">
+                  <div class="no-selection">
+                    <p>Select a concept from the hierarchy to view its details</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <!-- Import Hierarchy Tab -->
           <div id="tab-import-hierarchy" class="tab-pane">
             <div class="split-panel">

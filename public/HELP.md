@@ -52,3 +52,14 @@ Each load adds to whatever is already loaded; it doesn't replace it. Use **Clear
 ## Clear
 
 Clears the currently loaded dataset and resets the UI (class hierarchy, import hierarchy, diagrams, and query results all empty out). Use this before loading a new, unrelated ontology.
+
+## SKOS Concepts tab
+
+Appears next to **Class Hierarchy** whenever the loaded data contains SKOS concepts, and stays hidden otherwise.
+
+- **What counts as a concept:** anything typed `skos:Concept` or an instance of a subclass of it, plus resources that appear in `skos:broader` / `skos:narrower` links or as members of a concept scheme, even if they aren't typed.
+- **Tree structure:** each `skos:ConceptScheme` is a top-level node, holding its top concepts (`skos:hasTopConcept` / `skos:topConceptOf`, or members with no broader concept). Below that, the tree follows `skos:broader` and `skos:narrower`, whichever direction the data uses. Concepts in no scheme are grouped under **[No scheme]**; if the data has no schemes at all, top concepts are the roots.
+- **Labels:** `skos:prefLabel` first, then `rdfs:label`. English is preferred, then labels with no language tag, then any other language.
+- A concept with several broader concepts appears under each of them. Cycles in broader/narrower links are cut so the tree stays finite. Deprecated concepts (`owl:deprecated true`) are left out.
+
+Select a concept to see its scheme, broader, narrower, and related concepts (click any of them to jump there) and its other annotations. The search box above the tree finds concepts by label or URI.

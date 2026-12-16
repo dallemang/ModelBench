@@ -15,6 +15,7 @@ from rdflib.namespace import RDF, RDFS, OWL, SKOS
 from hierarchy import (
     build_class_hierarchy_from_dataset,
     build_import_hierarchy_from_dataset,
+    build_skos_hierarchy_from_dataset,
     get_label,
     get_label_from_dataset
 )
@@ -66,6 +67,16 @@ def clear_dataset():
     current_base_uri = None
     clear_namespace_registry()
     print("DEBUG: Dataset cleared", file=sys.stderr)
+
+def get_skos_hierarchy():
+    """SKOS concept hierarchy for the current dataset.
+
+    Returns {"error": ...} when nothing is loaded; otherwise
+    {"success": True, "hierarchy": [...], "concept_count": n, "scheme_count": m}.
+    """
+    if current_dataset is None:
+        return {"error": "No dataset currently loaded"}
+    return {"success": True, **build_skos_hierarchy_from_dataset(current_dataset)}
 
 def build_ontology_context_for_ai():
     """Build ontology context from the loaded dataset for AI"""

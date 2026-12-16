@@ -7,6 +7,7 @@ import { apiGet } from './api.js';
 
 // Global state (will be managed by main.js)
 let classData = {};
+let conceptData = {};  // SKOS tab nodes, kept apart so a URI that is both a class and a concept can't clash
 let namespaces = {};
 let currentGraphColorMap = {};
 let currentRootNodeUris = new Set();
@@ -32,6 +33,17 @@ export function setTreeState(newClassData, newNamespaces) {
  */
 export function getClassData() {
   return classData;
+}
+
+/**
+ * Get / reset SKOS concept data (populated by buildTreeHtml with selectionType 'concept')
+ */
+export function getConceptData() {
+  return conceptData;
+}
+
+export function resetConceptData() {
+  conceptData = {};
 }
 
 /**
@@ -67,7 +79,7 @@ export function countClasses(nodes) {
  * Build tree HTML from hierarchy data
  * @param {Array} nodes - Array of hierarchy nodes
  * @param {Object} graphColorMap - Required pre-calculated color mapping
- * @param {string} selectionType - Type of selection ('class' or 'ontology')
+ * @param {string} selectionType - Type of selection ('class', 'ontology' or 'concept')
  * @returns {string} HTML string for the tree
  */
 export function buildTreeHtml(nodes, graphColorMap, selectionType = 'class', rootNodeUris = null, descendantOfRootUris = null) {
@@ -100,8 +112,12 @@ export function buildTreeHtml(nodes, graphColorMap, selectionType = 'class', roo
   }
   
   return nodes.map(node => {
-    // Store class data globally for later retrieval
-    classData[node.uri] = node;
+    // Store node data globally for later retrieval
+    if (selectionType === 'concept') {
+      conceptData[node.uri] = node;
+    } else {
+      classData[node.uri] = node;
+    }
     
     const hasChildren = node.children && node.children.length > 0;
     const toggleSymbol = hasChildren ? '▶' : '•';
@@ -111,7 +127,7 @@ export function buildTreeHtml(nodes, graphColorMap, selectionType = 'class', roo
     const textColor = getNodeColor(node, currentGraphColorMap, currentRootNodeUris, currentDescendantOfRootUris, true, "HIERARCHY");
     
     // Determine which selection function to use
-    const clickFunction = selectionType === 'ontology' ? 'selectOntology' : 'selectClass';
+    const clickFunction = { ontology: 'selectOntology', concept: 'selectConcept' }[selectionType] || 'selectClass';
     
     // Apply special styling for inferred (external) classes
     const inferredStyle = node.is_inferred ? 'font-style: italic; opacity: 0.7;' : '';
@@ -369,54 +385,8 @@ export function showClassDetails(classInfo) {
   
   const classQname = uriToQname(classInfo.uri);
   currentView = { type: 'class', uri: classInfo.uri };
-  
-  // Build annotations HTML
-  let annotationsHtml = '';
-  if (classInfo.annotations && classInfo.annotations.length > 0) {
-    // Group annotations by property
-    const groupedAnnotations = {};
-    classInfo.annotations.forEach(annotation => {
-      if (!groupedAnnotations[annotation.property]) {
-        groupedAnnotations[annotation.property] = [];
-      }
-      groupedAnnotations[annotation.property].push(annotation);
-    });
-    
-    annotationsHtml = `
-      <h3>Annotations</h3>
-      <div class="annotations-section">
-        ${Object.entries(groupedAnnotations)
-          .sort(([propA], [propB]) => {
-            const priorityA = getAnnotationPriority(propA);
-            const priorityB = getAnnotationPriority(propB);
-            if (priorityA !== priorityB) {
-              return priorityA - priorityB;
-            }
-            return propA.toLowerCase().localeCompare(propB.toLowerCase());
-          })
-          .map(([property, annotations]) => {
-          const valuesHtml = annotations.map((annotation, index) => {
-            const value = annotation.is_uri ? 
-              `<a href="${annotation.value}" target="_blank" style="color: #007bff; text-decoration: none;">${annotation.value}</a>` :
-              `<span>${escapeHtml(annotation.value)}</span>`;
-            const separator = annotations.length > 1 && index < annotations.length - 1 ? 
-              `<hr style="margin: 8px 0; border: none; border-top: 1px solid #ddd;">` : '';
-            return `<div style="margin-bottom: 5px;">${value}</div>${separator}`;
-          }).join('');
-          
-          return `
-            <div class="annotation-group" style="margin-bottom: 15px;">
-              <div class="annotation-property" style="font-weight: bold; margin-bottom: 5px;" title="${annotations[0].property_uri}">${property}:</div>
-              <div class="annotation-values" style="margin-left: 20px; padding: 8px; background: #f8f9fa; border-radius: 4px; border-left: 3px solid #007bff;">
-                ${valuesHtml}
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
-  
+  const annotationsHtml = renderAnnotationsHtml(classInfo.annotations);
+
   detailsContainer.innerHTML = `
     <div class="class-form active">
       ${backBarHtml()}
@@ -669,54 +639,8 @@ export function showOntologyDetails(ontologyInfo) {
   }
   
   const ontologyQname = uriToQname(ontologyInfo.uri);
-  
-  // Build annotations HTML
-  let annotationsHtml = '';
-  if (ontologyInfo.annotations && ontologyInfo.annotations.length > 0) {
-    // Group annotations by property
-    const groupedAnnotations = {};
-    ontologyInfo.annotations.forEach(annotation => {
-      if (!groupedAnnotations[annotation.property]) {
-        groupedAnnotations[annotation.property] = [];
-      }
-      groupedAnnotations[annotation.property].push(annotation);
-    });
-    
-    annotationsHtml = `
-      <h3>Annotations</h3>
-      <div class="annotations-section">
-        ${Object.entries(groupedAnnotations)
-          .sort(([propA], [propB]) => {
-            const priorityA = getAnnotationPriority(propA);
-            const priorityB = getAnnotationPriority(propB);
-            if (priorityA !== priorityB) {
-              return priorityA - priorityB;
-            }
-            return propA.toLowerCase().localeCompare(propB.toLowerCase());
-          })
-          .map(([property, annotations]) => {
-          const valuesHtml = annotations.map((annotation, index) => {
-            const value = annotation.is_uri ? 
-              `<a href="${annotation.value}" target="_blank" style="color: #007bff; text-decoration: none;">${annotation.value}</a>` :
-              `<span>${escapeHtml(annotation.value)}</span>`;
-            const separator = annotations.length > 1 && index < annotations.length - 1 ? 
-              `<hr style="margin: 8px 0; border: none; border-top: 1px solid #ddd;">` : '';
-            return `<div style="margin-bottom: 5px;">${value}</div>${separator}`;
-          }).join('');
-          
-          return `
-            <div class="annotation-group" style="margin-bottom: 15px;">
-              <div class="annotation-property" style="font-weight: bold; margin-bottom: 5px;" title="${annotations[0].property_uri}">${property}:</div>
-              <div class="annotation-values" style="margin-left: 20px; padding: 8px; background: #f8f9fa; border-radius: 4px; border-left: 3px solid #007bff;">
-                ${valuesHtml}
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    `;
-  }
-  
+  const annotationsHtml = renderAnnotationsHtml(ontologyInfo.annotations);
+
   // Show basic ontology information
   detailsContainer.innerHTML = `
     <div class="class-form active">
@@ -730,6 +654,147 @@ export function showOntologyDetails(ontologyInfo) {
           </div>
         ` : '<p><em>No imports found</em></p>'}
         ${annotationsHtml}
+      </div>
+    </div>
+  `;
+}
+
+/**
+ * Render an annotations list as grouped HTML (shared by class, ontology and concept details)
+ * @param {Array} annotationList - [{property, property_uri, value, is_uri}]
+ * @returns {string} HTML string, empty if there are no annotations
+ */
+function renderAnnotationsHtml(annotationList) {
+  if (!annotationList || annotationList.length === 0) return '';
+
+  // Group annotations by property
+  const groupedAnnotations = {};
+  annotationList.forEach(annotation => {
+    if (!groupedAnnotations[annotation.property]) {
+      groupedAnnotations[annotation.property] = [];
+    }
+    groupedAnnotations[annotation.property].push(annotation);
+  });
+
+  return `
+    <h3>Annotations</h3>
+    <div class="annotations-section">
+      ${Object.entries(groupedAnnotations)
+        .sort(([propA], [propB]) => {
+          const priorityA = getAnnotationPriority(propA);
+          const priorityB = getAnnotationPriority(propB);
+          if (priorityA !== priorityB) {
+            return priorityA - priorityB;
+          }
+          return propA.toLowerCase().localeCompare(propB.toLowerCase());
+        })
+        .map(([property, annotations]) => {
+        const valuesHtml = annotations.map((annotation, index) => {
+          const value = annotation.is_uri ?
+            `<a href="${annotation.value}" target="_blank" style="color: #007bff; text-decoration: none;">${annotation.value}</a>` :
+            `<span>${escapeHtml(annotation.value)}</span>`;
+          const separator = annotations.length > 1 && index < annotations.length - 1 ?
+            `<hr style="margin: 8px 0; border: none; border-top: 1px solid #ddd;">` : '';
+          return `<div style="margin-bottom: 5px;">${value}</div>${separator}`;
+        }).join('');
+
+        return `
+          <div class="annotation-group" style="margin-bottom: 15px;">
+            <div class="annotation-property" style="font-weight: bold; margin-bottom: 5px;" title="${annotations[0].property_uri}">${property}:</div>
+            <div class="annotation-values" style="margin-left: 20px; padding: 8px; background: #f8f9fa; border-radius: 4px; border-left: 3px solid #007bff;">
+              ${valuesHtml}
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+/**
+ * Select a SKOS concept (or scheme) in the SKOS tab and show its details
+ * @param {string} conceptUri - URI of the concept or scheme
+ */
+export function selectConcept(conceptUri) {
+  document.querySelectorAll('.tree-label').forEach(label => {
+    label.classList.remove('selected');
+  });
+
+  // A concept with several broader concepts appears more than once; select the first
+  const clickedLabel = document.querySelector(`[onclick="selectConcept('${conceptUri}')"]`);
+  if (clickedLabel) {
+    clickedLabel.classList.add('selected');
+    expandPathToNode(clickedLabel);
+    setTimeout(() => clickedLabel.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50);
+  }
+
+  showConceptDetails(conceptData[conceptUri]);
+}
+
+/**
+ * Display SKOS concept / scheme details in the SKOS tab's right panel
+ * @param {Object} info - Node from the SKOS hierarchy
+ */
+export function showConceptDetails(info) {
+  const detailsContainer = document.getElementById('concept-details');
+
+  if (!info) {
+    detailsContainer.innerHTML = `
+      <div class="no-selection">
+        <p>Concept not found</p>
+      </div>
+    `;
+    return;
+  }
+
+  // In-app links to other nodes in the SKOS tree
+  const linkList = (refs, emptyText) => {
+    if (!refs || refs.length === 0) {
+      return `<div class="property-values empty">${emptyText}</div>`;
+    }
+    return `<div class="property-values">${refs.map(ref => conceptData[ref.uri]
+      ? `<div><a href="#" onclick="selectConcept('${ref.uri}'); return false;" style="color: #007bff; text-decoration: none;" title="${ref.uri}">${escapeHtml(ref.label)}</a></div>`
+      : `<div title="${ref.uri}">${escapeHtml(ref.label)}</div>`
+    ).join('')}</div>`;
+  };
+
+  const childRefs = (info.children || []).map(c => ({ uri: c.uri, label: c.label }));
+  let structureHtml;
+  if (info.node_type === 'scheme') {
+    structureHtml = `
+      <h3>Top Concepts (${childRefs.length})</h3>
+      ${linkList(childRefs, 'No top concepts')}
+    `;
+  } else if (info.node_type === 'group') {
+    structureHtml = `
+      <p><em>Concepts that belong to no concept scheme.</em></p>
+      <h3>Top-level Concepts (${childRefs.length})</h3>
+      ${linkList(childRefs, 'None')}
+    `;
+  } else {
+    structureHtml = `
+      <h3>In Scheme</h3>
+      ${linkList(info.schemes, 'Not in any concept scheme')}
+      <h3>Broader</h3>
+      ${linkList(info.broader, 'None (top concept)')}
+      <h3>Narrower (${childRefs.length})</h3>
+      ${linkList(childRefs, 'None')}
+      ${info.related && info.related.length > 0 ? `<h3>Related</h3>${linkList(info.related, '')}` : ''}
+    `;
+  }
+
+  const typeLabel = { scheme: 'Concept Scheme', group: 'Group' }[info.node_type] || 'Concept';
+  const qnameHtml = info.node_type === 'group' ? '' :
+    `<p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${info.uri}">${uriToQname(info.uri)}</code></p>`;
+
+  detailsContainer.innerHTML = `
+    <div class="class-form active">
+      <h2 title="${info.uri}">${escapeHtml(info.label)}</h2>
+      <div class="class-info">
+        <p><strong>Type:</strong> ${typeLabel}${info.is_inferred ? ' <em>(referenced only, not described in the data)</em>' : ''}</p>
+        ${qnameHtml}
+        ${structureHtml}
+        ${renderAnnotationsHtml(info.annotations)}
       </div>
     </div>
   `;

@@ -5,8 +5,8 @@ Hierarchy building module for OntoBench - builds hierarchical tree structures fr
 
 import re
 
-from rdflib import BNode, Literal
-from rdflib.namespace import RDF, RDFS, OWL
+from rdflib import BNode, Literal, URIRef
+from rdflib.namespace import RDF, RDFS, OWL, SKOS
 
 # Namespaces whose terms are datatypes, not classes — suppress from hierarchy and graph
 _DATATYPE_NAMESPACES = (
@@ -500,3 +500,253 @@ def build_import_hierarchy_from_dataset(dataset):
     import sys
     result = build_hierarchy(dataset, [OWL.Ontology], OWL.imports, object_on_top=False)
     return result
+
+
+# ---------------------------------------------------------------------------
+# SKOS concept hierarchy
+# ---------------------------------------------------------------------------
+
+# SKOS links rendered as in-app navigation in the details panel, so they are
+# dropped from the generic annotation list.
+_SKOS_NAV_PREDICATES = {
+    str(SKOS.broader), str(SKOS.narrower), str(SKOS.related),
+    str(SKOS.inScheme), str(SKOS.topConceptOf), str(SKOS.hasTopConcept),
+}
+
+SKOS_NO_SCHEME_URI = "urn:ontobench:skos-no-scheme"
+
+
+def _local_name(uri_str):
+    if '#' in uri_str:
+        return uri_str.split('#')[-1] or uri_str
+    if '/' in uri_str:
+        return uri_str.rstrip('/').split('/')[-1] or uri_str
+    return uri_str
+
+
+def _lang_rank(literal):
+    """Label language preference: en, en-*, untagged, anything else."""
+    lang = (literal.language or "").lower()
+    if lang == "en":
+        return 0
+    if lang.startswith("en-"):
+        return 1
+    if lang == "":
+        return 2
+    return 3
+
+
+def get_skos_label(dataset, resource):
+    """Print name for a SKOS resource.
+
+    skos:prefLabel first, then rdfs:label; within each, prefer English, then
+    untagged, then any other language. Falls back to the URI local name.
+    """
+    for pred in (SKOS.prefLabel, RDFS.label):
+        candidates = [o for _, _, o, _ in dataset.quads((resource, pred, None, None))
+                      if isinstance(o, Literal)]
+        if candidates:
+            best = min(candidates, key=lambda lit: (_lang_rank(lit), str(lit)))
+            return str(best)
+    return _local_name(str(resource))
+
+
+def _graph_id(ctx):
+    """quads() may yield a Graph or a bare identifier depending on rdflib version."""
+    return str(getattr(ctx, "identifier", ctx))
+
+
+def _skos_concept_classes(dataset):
+    """skos:Concept plus every class that is (transitively) rdfs:subClassOf it."""
+    classes = {SKOS.Concept}
+    frontier = [SKOS.Concept]
+    while frontier:
+        parent = frontier.pop()
+        for sub, _, _, _ in dataset.quads((None, RDFS.subClassOf, parent, None)):
+            if isinstance(sub, URIRef) and sub not in classes:
+                classes.add(sub)
+                frontier.append(sub)
+    return classes
+
+
+def build_skos_hierarchy_from_dataset(dataset):
+    """Build a tree of SKOS concepts for display.
+
+    Concepts are resources typed skos:Concept (or a subclass of it), plus
+    untyped resources that appear in skos:broader/narrower links or as scheme
+    members. Hierarchy comes from skos:broader and skos:narrower, whichever
+    direction the source uses. Concept schemes are the top level when present;
+    concepts belonging to no scheme go under a "[No scheme]" group. With no
+    schemes at all, top-level concepts are the roots.
+
+    A concept with several broader concepts appears under each of them.
+    Cycles in broader/narrower are cut so the tree stays finite.
+
+    Returns {"hierarchy": [...root nodes], "concept_count": n, "scheme_count": m}.
+    """
+    import sys
+    from collections import defaultdict
+
+    def quads(s=None, p=None, o=None):
+        return dataset.quads((s, p, o, None))
+
+    # --- Collect concepts ---
+    concepts = set()
+    for cls in _skos_concept_classes(dataset):
+        for s, _, _, _ in quads(None, RDF.type, cls):
+            if isinstance(s, URIRef):
+                concepts.add(s)
+
+    parents = defaultdict(set)  # concept -> broader concepts
+    for s, _, o, _ in quads(None, SKOS.broader, None):
+        if isinstance(s, URIRef) and isinstance(o, URIRef) and s != o:
+            parents[s].add(o)
+            concepts.update((s, o))
+    for s, _, o, _ in quads(None, SKOS.narrower, None):
+        if isinstance(s, URIRef) and isinstance(o, URIRef) and s != o:
+            parents[o].add(s)
+            concepts.update((s, o))
+
+    # --- Collect schemes and membership ---
+    schemes = {s for s, _, _, _ in quads(None, RDF.type, SKOS.ConceptScheme)
+               if isinstance(s, URIRef)}
+    in_scheme = defaultdict(set)    # concept -> schemes
+    scheme_tops = defaultdict(set)  # scheme -> explicitly declared top concepts
+
+    def add_membership(concept, scheme, top=False):
+        if isinstance(concept, URIRef) and isinstance(scheme, URIRef):
+            concepts.add(concept)
+            schemes.add(scheme)
+            in_scheme[concept].add(scheme)
+            if top:
+                scheme_tops[scheme].add(concept)
+
+    for c, _, s, _ in quads(None, SKOS.inScheme, None):
+        add_membership(c, s)
+    for c, _, s, _ in quads(None, SKOS.topConceptOf, None):
+        add_membership(c, s, top=True)
+    for s, _, c, _ in quads(None, SKOS.hasTopConcept, None):
+        add_membership(c, s, top=True)
+
+    # A resource is either a scheme or a concept in the tree, never both
+    concepts -= schemes
+    concepts = {c for c in concepts if not is_deprecated(dataset, c)}
+
+    if not concepts:
+        return {"hierarchy": [], "concept_count": 0, "scheme_count": len(schemes)}
+
+    # Restrict links to concepts that survived filtering
+    for c in list(parents):
+        parents[c] &= concepts
+    children = defaultdict(set)
+    for c in concepts:
+        for p in parents[c]:
+            children[p].add(c)
+
+    # --- Per-resource display info ---
+    labels = {r: get_skos_label(dataset, r) for r in concepts | schemes}
+
+    def sort_key(uri):
+        return (labels.get(uri, str(uri)).lower(), str(uri))
+
+    def refs(uris):
+        return [{"uri": str(u), "label": labels.get(u, _local_name(str(u)))}
+                for u in sorted(uris, key=sort_key)]
+
+    def describe(res, node_type):
+        typed = sorted({_graph_id(ctx) for _, _, _, ctx in quads(res, RDF.type, None)})
+        described = typed or sorted({_graph_id(ctx) for _, _, _, ctx in quads(res, None, None)})
+        if described:
+            graph_source, is_inferred = described[0], False
+        else:
+            # Only ever referenced, never described: group by namespace like external classes
+            graph_source, is_inferred = guess_namespace_and_label(str(res))[0], True
+
+        annotations = [a for a in get_annotations(dataset, res)
+                       if a["property_uri"] not in _SKOS_NAV_PREDICATES]
+        related = set()
+        if node_type == "concept":
+            related = {o for _, _, o, _ in quads(res, SKOS.related, None)}
+            related |= {s for s, _, _, _ in quads(None, SKOS.related, res)}
+            related = {r for r in related if r in concepts and r != res}
+
+        return {
+            "uri": str(res),
+            "label": labels[res],
+            "node_type": node_type,
+            "children": [],
+            "properties": [],
+            "annotations": annotations,
+            "graph_source": graph_source,
+            "is_inferred": is_inferred,
+            "broader": refs(parents[res]) if node_type == "concept" else [],
+            "related": refs(related),
+            "schemes": refs(in_scheme[res] & schemes) if node_type == "concept" else [],
+        }
+
+    base = {c: describe(c, "concept") for c in concepts}
+    base.update({s: describe(s, "scheme") for s in schemes})
+
+    # --- Assemble the tree ---
+    reached = set()
+
+    def subtree(uri, ancestors=frozenset()):
+        """Fresh node per placement, so polyhierarchy and cycle cuts stay correct."""
+        reached.add(uri)
+        node = dict(base[uri])
+        path = ancestors | {uri}
+        node["children"] = [subtree(child, path)
+                            for child in sorted(children[uri], key=sort_key)
+                            if child not in path]
+        return node
+
+    top_concepts = [c for c in concepts if not parents[c]]
+
+    roots = []
+    scheme_nodes = {}
+    for s in sorted(schemes, key=sort_key):
+        tops = {c for c in scheme_tops[s] if c in concepts}
+        tops |= {c for c in top_concepts if s in in_scheme[c]}
+        node = dict(base[s])
+        node["children"] = [subtree(c, frozenset({s})) for c in sorted(tops, key=sort_key)]
+        scheme_nodes[s] = node
+        roots.append(node)
+
+    no_scheme = [c for c in top_concepts if not in_scheme[c]]
+    orphan_roots = [subtree(c) for c in sorted(no_scheme, key=sort_key)]
+
+    # Concepts caught in a broader/narrower cycle have no parent-free entry
+    # point; give each unreached one its own placement.
+    while True:
+        remaining = concepts - reached
+        if not remaining:
+            break
+        c = min(remaining, key=sort_key)
+        print(f"SKOS: {c} is only reachable through a cycle; placing it at top level",
+              file=sys.stderr)
+        member_of = sorted(in_scheme[c] & schemes, key=sort_key)
+        if member_of:
+            scheme_nodes[member_of[0]]["children"].append(subtree(c))
+        else:
+            orphan_roots.append(subtree(c))
+
+    if not schemes:
+        roots = orphan_roots
+    elif orphan_roots:
+        roots.append({
+            "uri": SKOS_NO_SCHEME_URI,
+            "label": "[No scheme]",
+            "node_type": "group",
+            "children": orphan_roots,
+            "properties": [],
+            "annotations": [],
+            "graph_source": "synthetic",
+            "is_inferred": False,
+            "broader": [],
+            "related": [],
+            "schemes": [],
+        })
+
+    print(f"SKOS: {len(concepts)} concepts, {len(schemes)} schemes, {len(roots)} roots",
+          file=sys.stderr)
+    return {"hierarchy": roots, "concept_count": len(concepts), "scheme_count": len(schemes)}

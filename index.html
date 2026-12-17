@@ -9,6 +9,14 @@
     <script src="https://unpkg.com/cytoscape@3.28.1/dist/cytoscape.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
     <style>
+      /* Copy-to-clipboard icon after a QName (js/tree-builder.js copyButton) */
+      .copy-qname {
+        display: inline-flex; align-items: center; vertical-align: middle;
+        background: none; border: none; padding: 1px 2px; margin-left: 3px;
+        color: #aaa; cursor: pointer; font-size: 11px; line-height: 1; border-radius: 3px;
+      }
+      .copy-qname:hover, .copy-qname:focus-visible { color: #555; background: rgba(0, 0, 0, 0.06); }
+      .copy-qname.copied { color: #28a745; }
       .menubar {
         background: #f0f0f0;
         border-bottom: 1px solid #ccc;

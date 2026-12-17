@@ -376,7 +376,7 @@ export function showClassDetails(classInfo) {
       
       return `
         <div class="form-group">
-          <label>${prop.label} <span class="property-qname" style="font-size: 11px; color: #666; margin-left: 8px;" title="${prop.uri}">${propQname}</span></label>
+          <label>${prop.label} <span class="property-qname" style="font-size: 11px; color: #666; margin-left: 8px;" title="${prop.uri}">${propQname}</span>${copyButton(propQname)}</label>
           <div class="property-values ${prop.ranges.length === 0 ? 'empty' : ''}">${rangeValues}</div>
         </div>
       `;
@@ -398,7 +398,7 @@ export function showClassDetails(classInfo) {
       ${backBarHtml()}
       <h2 title="${escapeHtml(uriToQname(classInfo.uri))}">${classInfo.label}</h2>
       <div class="class-info">
-        <p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${classInfo.uri}">${classQname}</code></p>
+        <p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${classInfo.uri}">${classQname}</code>${copyButton(classQname)}</p>
         <h3>Properties</h3>
         ${propertiesHtml}
         ${annotationsHtml}
@@ -457,7 +457,7 @@ export async function loadClassInstancesPage(classUri, offset) {
     const qname = uriToQname(inst.uri);
     const label = `<a href="#" onclick="openResource(${jsArg(inst.uri)}); return false;" style="color: #007bff; text-decoration: none;">${escapeHtml(inst.label)}</a>`;
     const qnameHtml = qname !== inst.label
-      ? ` <span style="font-size: 11px; color: #666; margin-left: 8px;">${escapeHtml(qname)}</span>`
+      ? ` <span style="font-size: 11px; color: #666; margin-left: 8px;">${escapeHtml(qname)}</span>${copyButton(qname)}`
       : '';
     return `<li style="padding: 3px 0; word-break: break-all;" title="${escapeHtml(uriToQname(inst.uri))}">${label}${qnameHtml}</li>`;
   }).join('');
@@ -475,6 +475,48 @@ export async function loadClassInstancesPage(classUri, offset) {
     ${blankNote}
   `;
 }
+
+/**
+ * A small "copy" icon placed after a QName; clicking it puts the QName on the
+ * clipboard. One delegated listener (below) handles every such button.
+ */
+const COPY_ICON = '<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>';
+
+function copyButton(text) {
+  const attr = String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<button type="button" class="copy-qname" data-copy="${attr}" title="Copy ${attr}" aria-label="Copy ${attr}">${COPY_ICON}</button>`;
+}
+
+async function writeClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // Older browsers, or a page not served from localhost/https
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  }
+}
+
+document.addEventListener('click', async (event) => {
+  const button = event.target.closest('.copy-qname');
+  if (!button) return;
+  // Don't also follow a surrounding link or toggle a surrounding label
+  event.preventDefault();
+  event.stopPropagation();
+  await writeClipboard(button.dataset.copy);
+  button.classList.add('copied');
+  button.innerHTML = '&#10003;';
+  setTimeout(() => {
+    button.classList.remove('copied');
+    button.innerHTML = COPY_ICON;
+  }, 1000);
+}, true);
 
 /**
  * Quote a value for use as a JavaScript argument inside an HTML onclick attribute.
@@ -544,7 +586,7 @@ function renderTerm(term, depth = 0) {
     if (term.lang) {
       tag = `<span style="font-size: 11px; color: #666; margin-left: 6px;">@${escapeHtml(term.lang)}</span>`;
     } else if (term.datatype && !term.datatype.endsWith('#string')) {
-      tag = `<span style="font-size: 11px; color: #666; margin-left: 6px;">${escapeHtml(uriToQname(term.datatype))}</span>`;
+      tag = `<span style="font-size: 11px; color: #666; margin-left: 6px;">${escapeHtml(uriToQname(term.datatype))}</span>${copyButton(uriToQname(term.datatype))}`;
     }
     return `<span style="white-space: pre-wrap;">${escapeHtml(term.value)}</span>${tag}`;
   }
@@ -564,7 +606,7 @@ function renderTerm(term, depth = 0) {
   const isClass = !!classData[term.value];
   const handler = isClass ? 'openClassFromDetails' : 'openResource';
   const qnameHtml = qname !== term.label
-    ? ` <span style="font-size: 11px; color: #666; margin-left: 6px;">${escapeHtml(qname)}</span>`
+    ? ` <span style="font-size: 11px; color: #666; margin-left: 6px;">${escapeHtml(qname)}</span>${copyButton(qname)}`
     : '';
   const external = /^https?:/.test(term.value)
     ? ` <a href="${escapeHtml(term.value)}" target="_blank" rel="noopener" title="Open ${escapeHtml(term.value)} in a new tab" style="text-decoration: none; font-size: 11px; color: #888;">&#8599;</a>`
@@ -612,7 +654,7 @@ export async function showResourceDetails(resourceUri) {
         return `
           <div class="annotation-group" style="margin-bottom: 12px;">
             <div class="annotation-property" style="font-weight: bold; margin-bottom: 4px;" title="${escapeHtml(prop.predicate)}">
-              ${escapeHtml(prop.predicate_label)} <span style="font-size: 11px; color: #666; font-weight: normal; margin-left: 6px;">${escapeHtml(uriToQname(prop.predicate))}</span>
+              ${escapeHtml(prop.predicate_label)} <span style="font-size: 11px; color: #666; font-weight: normal; margin-left: 6px;">${escapeHtml(uriToQname(prop.predicate))}</span>${copyButton(uriToQname(prop.predicate))}
             </div>
             ${valueBox(prop.values.map(v => `<div style="margin-bottom: 3px;">${renderTerm(v)}</div>`).join('') + more)}
           </div>`;
@@ -636,7 +678,7 @@ export async function showResourceDetails(resourceUri) {
       <h2 title="${escapeHtml(qname)}">${escapeHtml(data.label)}</h2>
       <div style="margin-bottom: 10px;"><button onclick="openInExplorer(${jsArg(resourceUri)})">Open in Explorer</button></div>
       <div class="class-info">
-        <p><strong>${qname !== resourceUri ? 'QName' : 'URI'}:</strong> <code style="word-break: break-all; font-size: 11px;" title="${escapeHtml(resourceUri)}">${escapeHtml(qname)}</code></p>
+        <p><strong>${qname !== resourceUri ? 'QName' : 'URI'}:</strong> <code style="word-break: break-all; font-size: 11px;" title="${escapeHtml(resourceUri)}">${escapeHtml(qname)}</code>${copyButton(qname)}</p>
         <h3>Types</h3>
         ${typesHtml}
         <h3>Properties</h3>
@@ -667,7 +709,7 @@ export function showOntologyDetails(ontologyInfo) {
     <div class="class-form active">
       <h2 title="${escapeHtml(uriToQname(ontologyInfo.uri))}">${ontologyInfo.label}</h2>
       <div class="class-info">
-        <p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${ontologyInfo.uri}">${ontologyQname}</code></p>
+        <p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${ontologyInfo.uri}">${ontologyQname}</code>${copyButton(ontologyQname)}</p>
         ${ontologyInfo.children && ontologyInfo.children.length > 0 ? `
           <h3>Imports (${ontologyInfo.children.length})</h3>
           <div class="property-values">
@@ -819,7 +861,7 @@ export function showConceptDetails(info) {
     typesHtml = `<p><strong>Type:</strong> <em>none stated; treated as a ${role} because of its SKOS links${info.is_inferred ? ', and referenced only, not described in the data' : ''}</em></p>`;
   }
   const qnameHtml = info.node_type === 'group' ? '' :
-    `<p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${info.uri}">${uriToQname(info.uri)}</code></p>`;
+    `<p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${info.uri}">${uriToQname(info.uri)}</code>${copyButton(uriToQname(info.uri))}</p>`;
 
   detailsContainer.innerHTML = `
     <div class="class-form active">

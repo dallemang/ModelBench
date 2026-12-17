@@ -700,6 +700,9 @@ def build_skos_hierarchy_from_dataset(dataset):
             "broader": refs(parents[res]) if node_type == "concept" else [],
             "related": refs(related),
             "schemes": refs(in_scheme[res] & schemes) if node_type == "concept" else [],
+            "types": [{"uri": str(t), "label": get_label_from_dataset(dataset, t)}
+                      for t in sorted({o for _, _, o, _ in quads(res, RDF.type, None)
+                                       if isinstance(o, URIRef)}, key=str)],
         }
 
     base = {c: describe(c, "concept") for c in concepts}

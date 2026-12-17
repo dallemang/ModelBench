@@ -494,14 +494,29 @@ function backBarHtml() {
  * Open a class from a link inside the details panel, remembering where we came from.
  */
 export function openClassFromDetails(classUri) {
+  leaveSkosTab();
   if (currentView) navStack.push(currentView);
   selectClass(classUri, true);
+}
+
+/**
+ * Class and resource pages render in the Class Hierarchy tab's details panel.
+ * When a link is followed from the SKOS tab, switch there so the page is visible
+ * (and start a fresh Back path, since the concept page lives in the other tab).
+ */
+function leaveSkosTab() {
+  if (document.getElementById('tab-skos')?.classList.contains('active')) {
+    window.switchTab('hierarchy');
+    navStack = [];
+    currentView = null;
+  }
 }
 
 /**
  * Open a resource (instance or any linked URI) from a link inside the details panel.
  */
 export function openResource(resourceUri) {
+  leaveSkosTab();
   if (currentView) navStack.push(currentView);
   showResourceDetails(resourceUri);
 }
@@ -789,7 +804,20 @@ export function showConceptDetails(info) {
     `;
   }
 
-  const typeLabel = { scheme: 'Concept Scheme', group: 'Group' }[info.node_type] || 'Concept';
+  // The resource's actual rdf:types, linked like on a resource page. A concept
+  // found only through SKOS links (no rdf:type) says so instead.
+  const types = info.types || [];
+  let typesHtml;
+  if (info.node_type === 'group') {
+    typesHtml = '';
+  } else if (types.length > 0) {
+    typesHtml = `<p><strong>${types.length === 1 ? 'Type' : 'Types'}:</strong> ${types
+      .map(t => renderTerm({ kind: 'uri', value: t.uri, label: t.label }))
+      .join(', ')}</p>`;
+  } else {
+    const role = info.node_type === 'scheme' ? 'concept scheme' : 'concept';
+    typesHtml = `<p><strong>Type:</strong> <em>none stated; treated as a ${role} because of its SKOS links${info.is_inferred ? ', and referenced only, not described in the data' : ''}</em></p>`;
+  }
   const qnameHtml = info.node_type === 'group' ? '' :
     `<p><strong>QName:</strong> <code style="word-break: break-all; font-size: 11px;" title="${info.uri}">${uriToQname(info.uri)}</code></p>`;
 
@@ -797,7 +825,7 @@ export function showConceptDetails(info) {
     <div class="class-form active">
       <h2 title="${escapeHtml(uriToQname(info.uri))}">${escapeHtml(info.label)}</h2>
       <div class="class-info">
-        <p><strong>Type:</strong> ${typeLabel}${info.is_inferred ? ' <em>(referenced only, not described in the data)</em>' : ''}</p>
+        ${typesHtml}
         ${qnameHtml}
         ${structureHtml}
         ${renderAnnotationsHtml(info.annotations)}

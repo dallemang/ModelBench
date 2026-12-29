@@ -160,7 +160,9 @@ function explorerStyle() {
         'border-width': ele => Math.max(3, parseFloat(ele.data(styleField('border-width'))) || 0)
       }
     },
-    // Same look as the property edges in the Class Diagram: label offset along the edge
+    // The two blank lines under the label push it off the edge, and turn with it at any
+    // angle (text-margin-y always moves it up the screen instead). The invisible U+2060
+    // keeps them from being trimmed. See github.com/cytoscape/cytoscape.js/issues/2329
     {
       selector: 'edge',
       style: {
@@ -170,11 +172,10 @@ function explorerStyle() {
         'target-arrow-shape': 'triangle',
         'curve-style': 'bezier',
         'arrow-scale': 1.2,
-        'label': ele => ele.data('label') ? `⁠\n${ele.data('label')}\n⁠` : '',
+        'label': ele => ele.data('label') ? `${ele.data('label')}\n\n\u2060` : '',
         'font-size': '13px',
         'text-wrap': 'wrap',
         'text-rotation': 'autorotate',
-        'text-margin-y': -10,
         'color': '#333333'
       }
     }

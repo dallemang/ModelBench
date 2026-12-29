@@ -8,7 +8,8 @@ import json
 import os
 import re
 import uuid
-from rdflib import Graph, Dataset, URIRef, Literal, BNode
+from urllib.parse import quote
+from rdflib import Graph, Dataset, Namespace, URIRef, Literal, BNode
 from rdflib.namespace import RDF, RDFS, OWL, SKOS
 
 # Import hierarchy building functions
@@ -19,6 +20,11 @@ from hierarchy import (
     get_label,
     get_label_from_dataset
 )
+
+# Explorer style vocabulary, described in ontology/ms.ttl
+MS = Namespace("https://www.workingontologist.com/ModelBench/")
+
+RDF_EXTENSIONS = {'.ttl', '.owl', '.rdf', '.n3', '.nt'}
 
 # Global dataset storage
 current_dataset = None
@@ -338,14 +344,26 @@ def extract_ontology_uri_from_file(file_path):
     return None
 
 
+def is_view_file(file_name):
+    """True for *.view.ttl and the like: RDF about how to show the data, not part of it."""
+    stem, ext = os.path.splitext(file_name.lower())
+    return ext in RDF_EXTENSIONS and stem.endswith('.view')
+
+
+def find_view_files(temp_dir):
+    """All view files in the directory tree, in path order."""
+    return sorted(os.path.join(root, fname)
+                  for root, dirs, files in os.walk(temp_dir)
+                  for fname in files if is_view_file(fname))
+
+
 def build_ontology_uri_map(temp_dir):
-    """Scan all RDF files in temp_dir and return {ontology_uri → file_path}."""
+    """Scan the RDF files in temp_dir, except view files, and return {ontology_uri → file_path}."""
     uri_map = {}
-    rdf_extensions = {'.ttl', '.owl', '.rdf', '.n3', '.nt'}
     scanned = 0
     for root, dirs, files in os.walk(temp_dir):
         for fname in files:
-            if os.path.splitext(fname)[1].lower() in rdf_extensions:
+            if os.path.splitext(fname)[1].lower() in RDF_EXTENSIONS and not is_view_file(fname):
                 fpath = os.path.join(root, fname)
                 scanned += 1
                 uri = extract_ontology_uri_from_file(fpath)
@@ -401,6 +419,9 @@ def load_rdf_directory(temp_dir):
     The entry point is core/ontology.ttl if the folder has one. Otherwise it is
     the single ontology in the folder that no other file imports (for example a
     master file that imports everything else).
+
+    View files (*.view.ttl) are loaded as well, each into its own graph. They
+    need no import, and are never the entry point.
     """
     uri_map = build_ontology_uri_map(temp_dir)
     entry_file = find_entry_point(temp_dir)
@@ -421,10 +442,33 @@ def load_rdf_directory(temp_dir):
                              f"core/ontology.ttl that imports the ones you want, or a master "
                              f"file that imports all of them."}
     result = load_rdf_file(entry_file, uri_map=uri_map)
+    if "error" in result:
+        return result
+    result['view_files'] = [load_view_file(path, temp_dir) for path in find_view_files(temp_dir)]
+    result['total_graphs'] = len(list(current_dataset.graphs()))
+    result['total_triples'] = sum(len(g) for g in current_dataset.graphs())
     result['uri_map_size'] = len(uri_map)
     result['uri_map_sample'] = list(uri_map.keys())[:10]
     result['entry_file'] = entry_file
     return result
+
+
+def load_view_file(file_path, temp_dir):
+    """Add one view file to the current dataset; a broken one is reported, not fatal."""
+    name = os.path.relpath(file_path, temp_dir)
+    try:
+        view = Graph()
+        view.parse(file_path)
+    except Exception as e:
+        print(f"Could not load view file {name}: {e}", file=sys.stderr)
+        return {"file": name, "error": str(e)}
+    # Named after the file, so it can never replace the graph of the data it styles
+    graph = current_dataset.graph(URIRef(f"urn:ontobench:view:{quote(name)}"))
+    graph.remove((None, None, None))
+    for triple in view:
+        graph.add(triple)
+    register_namespaces_from_graph(view, f"(view file: {name})")
+    return {"file": name, "triples_count": len(view)}
 
 
 def find_owl_imports(graph):
@@ -1087,13 +1131,75 @@ def get_print_name(resource):
     """Human-readable name for a resource (rules in hierarchy._pick_label)."""
     return get_label_from_dataset(current_dataset, resource)
 
+def get_declared_styles():
+    """Styles stated on classes with ms:style: {class: {css_name: value}}.
+
+    The CSS name is the local name of the ms: property. If a class states the same
+    property twice, the alphabetically first value is used.
+    """
+    declared = {}
+    for cls, _, style, _ in current_dataset.quads((None, MS.style, None, None)):
+        for _, p, value, _ in current_dataset.quads((style, None, None, None)):
+            if p.startswith(MS) and isinstance(value, Literal):
+                name = str(p)[len(MS):]
+                values = declared.setdefault(cls, {})
+                values[name] = min(values.get(name, str(value)), str(value))
+    return declared
+
+def get_superclasses(cls):
+    """All named classes above cls through rdfs:subClassOf, across all graphs."""
+    found = set()
+    queue = [cls]
+    while queue:
+        for _, _, parent, _ in current_dataset.quads((queue.pop(), RDFS.subClassOf, None, None)):
+            if isinstance(parent, URIRef) and parent not in found:
+                found.add(parent)
+                queue.append(parent)
+    return found
+
+def get_node_styles(resources):
+    """Explorer styles for resources, from their types: {uri: {css_name: value}}.
+
+    Each property is resolved separately. It comes from the resource's types or any of
+    their superclasses, and a subclass overrides its superclasses. If classes that
+    don't override each other disagree, the first class IRI in alphabetical order wins.
+    Resources with no style are left out.
+    """
+    declared = get_declared_styles()
+    if not declared:
+        return {}
+
+    superclasses = {}
+    def above(cls):
+        if cls not in superclasses:
+            superclasses[cls] = get_superclasses(cls)
+        return superclasses[cls]
+
+    def overrides(a, b):
+        return b in above(a) and a not in above(b)
+
+    styles = {}
+    for resource in resources:
+        types = {t for _, _, t, _ in current_dataset.quads((resource, RDF.type, None, None))
+                 if isinstance(t, URIRef)}
+        styled = [c for c in types.union(*(above(t) for t in types)) if c in declared]
+        style = {}
+        for name in {name for c in styled for name in declared[c]}:
+            stating = [c for c in styled if name in declared[c]]
+            winner = min(c for c in stating if not any(overrides(other, c) for other in stating))
+            style[name] = declared[winner][name]
+        if style:
+            styles[str(resource)] = style
+    return styles
+
 def get_resource_links(resource_uri, limit=100):
     """Links between a resource and other named resources, in both directions, for the Explorer.
 
     Outbound links are triples (resource, p, target); inbound links are (source, p, resource).
     rdf:type is excluded both ways (so expanding a class doesn't pull in all its instances),
-    as are literal and blank-node ends. Each direction is capped at `limit`; totals are reported.
+    as are ms:style (it is about display, not the data) and literal and blank-node ends. Each direction is capped at `limit`; totals are reported.
     Every link is returned as a full triple (subject/predicate/object) with print names.
+    `styles` has the display style of the resource and of every resource it is linked to.
     """
     global current_dataset
 
@@ -1103,11 +1209,11 @@ def get_resource_links(resource_uri, limit=100):
     res = URIRef(resource_uri)
     outbound = set()
     for _, p, o, _ in current_dataset.quads((res, None, None, None)):
-        if p != RDF.type and isinstance(o, URIRef):
+        if p not in (RDF.type, MS.style) and isinstance(o, URIRef):
             outbound.add((p, o))
     inbound = set()
     for s, p, _, _ in current_dataset.quads((None, None, res, None)):
-        if p != RDF.type and isinstance(s, URIRef):
+        if p not in (RDF.type, MS.style) and isinstance(s, URIRef):
             inbound.add((s, p))
 
     names = {}
@@ -1127,9 +1233,12 @@ def get_resource_links(resource_uri, limit=100):
             "object": str(o), "object_label": name(o),
         }
 
+    shown = {res} | {o for _, o in out_sorted[:limit]} | {s for s, _ in in_sorted[:limit]}
+
     return {
         "uri": resource_uri,
         "label": name(res),
+        "styles": get_node_styles(shown),
         "outbound_total": len(out_sorted),
         "inbound_total": len(in_sorted),
         "links": [link(res, p, o, "out") for p, o in out_sorted[:limit]]

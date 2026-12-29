@@ -1,0 +1,113 @@
+@prefix ms:      <https://www.workingontologist.com/ModelBench/> .
+@prefix owl:     <http://www.w3.org/2002/07/owl#> .
+@prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix dcterms: <http://purl.org/dc/terms/> .
+
+# The OntoBench style vocabulary: how the Explorer draws things, by class.
+# Style statements live in *.view.ttl files next to the data they style.
+#
+#   fi:FinancialInstrument ms:style [ ms:shape "square" ] .
+#   eq:CommonShare         ms:style [ ms:background-color "#800080" ] .
+#
+# draws every common share as a purple square.
+
+<https://www.workingontologist.com/ModelBench/> a owl:Ontology ;
+    rdfs:label "OntoBench style vocabulary"@en ;
+    dcterms:description "Terms that tell the OntoBench Explorer how to draw the instances of a class, kept separate from the data being drawn. Property names and values are those of CSS, except ms:shape, whose values are the node shapes of Cytoscape.js."@en ;
+    rdfs:seeAlso <https://www.w3.org/TR/CSS/> , <https://js.cytoscape.org/#style/node-body> .
+
+ms:Style a owl:Class ;
+    rdfs:label "style"@en ;
+    rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "A set of display properties, like a declaration block in CSS. Usually a blank node; give it an IRI to use it for several classes."@en .
+
+ms:style a owl:AnnotationProperty ;
+    rdfs:label "style"@en ;
+    rdfs:range ms:Style ;
+    rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Says how the Explorer draws the instances of a class. It is stated on the class
+and applies to instances of that class and of all its subclasses (rdfs:subClassOf).
+It does not apply to the class's own node; to style the nodes of classes, state a
+style on owl:Class.
+
+Each display property is inherited separately:
+1. A subclass overrides its superclasses.
+2. If a node gets different values from classes that don't override each other (it has
+   several types, or a class has several parents), the value from the class whose IRI
+   comes first in alphabetical order is used. To choose another value, state it on a
+   more specific class.
+3. A property that no class states keeps the Explorer's default.
+
+Only stated types count. OntoBench does not infer types from domains, ranges or
+restrictions."""@en .
+
+# Fill
+
+ms:background-color a owl:AnnotationProperty ;
+    rdfs:label "background color"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "The node's fill: a CSS color such as \"#800080\", \"purple\" or \"rgb(128, 0, 128)\". If ms:color is not stated, the label is drawn in black or white, whichever is easier to read."@en .
+
+ms:background-opacity a owl:AnnotationProperty ;
+    rdfs:label "background opacity"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "How solid the fill is, from 0 (clear) to 1. This name is Cytoscape's; CSS puts opacity in the color."@en .
+
+# Border
+
+ms:border-color a owl:AnnotationProperty ;
+    rdfs:label "border color"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "A CSS color. A selected node always has an orange border."@en .
+
+ms:border-style a owl:AnnotationProperty ;
+    rdfs:label "border style"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "\"solid\", \"dashed\", \"dotted\" or \"double\"."@en .
+
+ms:border-width a owl:AnnotationProperty ;
+    rdfs:label "border width"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "Border thickness in pixels, such as \"4px\" or 4."@en .
+
+# Label
+
+ms:color a owl:AnnotationProperty ;
+    rdfs:label "color"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "The color of the label text, as in CSS. The fill is ms:background-color."@en .
+
+ms:font-family a owl:AnnotationProperty ;
+    rdfs:label "font family"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "One font or a comma-separated list, such as \"Georgia, serif\"."@en .
+
+ms:font-size a owl:AnnotationProperty ;
+    rdfs:label "font size"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "Text size in pixels, such as \"18px\" or 18. The node grows to fit."@en .
+
+ms:font-style a owl:AnnotationProperty ;
+    rdfs:label "font style"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "\"normal\", \"italic\" or \"oblique\"."@en .
+
+ms:font-weight a owl:AnnotationProperty ;
+    rdfs:label "font weight"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "\"normal\", \"bold\", or a number from 100 to 900."@en .
+
+# Whole node
+
+ms:opacity a owl:AnnotationProperty ;
+    rdfs:label "opacity"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "How solid the whole node is, label included, from 0 (invisible) to 1."@en .
+
+ms:shape a owl:AnnotationProperty ;
+    rdfs:label "shape"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """The node's outline. CSS has no property for this, so the name and values are
+Cytoscape's: "rectangle", "round-rectangle" (the default), "ellipse", "diamond",
+"triangle", "hexagon", "octagon", "star", "tag" and the others it lists. Added here:
+"square" and "circle", which have equal sides."""@en .

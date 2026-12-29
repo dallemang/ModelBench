@@ -38,7 +38,7 @@ my-upload/
 
 Once it finds the entry point, OntoBench scans every `.ttl`, `.owl`, `.rdf`, `.n3`, and `.nt` file anywhere in the uploaded folder and builds a map from each file's declared ontology URI (its `owl:Ontology` / `@base` URI) to its file path. When the entry point (or anything it imports) declares `owl:imports <some-uri>`, OntoBench looks up `<some-uri>` in that map and loads the matching file — regardless of what the file is named.
 
-**Why a starting point matters:** RDF has no inherent "main file." A folder of `.ttl` files is just a bag of triples until something designates a starting point. From the entry point, `owl:imports` chains (matched by URI, not filename) pull in the rest of the files in your folder. Files that nothing imports are not loaded.
+**Why a starting point matters:** RDF has no inherent "main file." A folder of `.ttl` files is just a bag of triples until something designates a starting point. From the entry point, `owl:imports` chains (matched by URI, not filename) pull in the rest of the files in your folder. Files that nothing imports are not loaded, except view files (see **Styling the Explorer** below).
 
 If OntoBench can't pick an entry point for your folder, either:
 - Add `<folder>/core/ontology.ttl` that imports the ontologies you want, or
@@ -70,6 +70,32 @@ Appears next to **Class Hierarchy** whenever the loaded data contains SKOS conce
 - A concept with several broader concepts appears under each of them. Cycles in broader/narrower links are cut so the tree stays finite. Deprecated concepts (`owl:deprecated true`) are left out.
 
 Select a concept to see its scheme, broader, narrower, and related concepts (click any of them to jump there) and its other annotations. The search box above the tree finds concepts by label or URI.
+
+## Styling the Explorer
+
+The Explorer can draw nodes differently depending on their class. You say how in RDF, with `ms:style` statements on classes:
+
+```turtle
+@prefix ms: <https://www.workingontologist.com/ModelBench/> .
+
+fi:FinancialInstrument ms:style [ ms:shape "square" ] .
+eq:CommonShare         ms:style [ ms:background-color "#800080" ] .
+```
+
+A common share is a financial instrument, so it is drawn as a purple square. Other financial instruments are squares with the default fill.
+
+**Where to put them:** in a file whose name ends in `.view.ttl`, in the same folder as the data. **Load directory...** loads every view file in the folder; nothing needs to import them. The Log tab lists the view files it loaded. After changing one, use **Clear** and load the folder again.
+
+**Properties:** `ms:background-color`, `ms:background-opacity`, `ms:border-color`, `ms:border-style`, `ms:border-width`, `ms:color` (the label text), `ms:font-family`, `ms:font-size`, `ms:font-style`, `ms:font-weight`, `ms:opacity` and `ms:shape`. Names and values are the CSS ones, with sizes in pixels. `ms:shape` is not in CSS: it takes `square`, `circle`, or a [Cytoscape.js node shape](https://js.cytoscape.org/#style/node-body) such as `ellipse`, `diamond` or `hexagon`. A value that isn't valid is ignored, with a warning in the browser console.
+
+**Inheritance:** a style applies to instances of the class and of its subclasses, and each property is inherited separately.
+
+- A subclass overrides its superclasses.
+- If a node gets different values from classes that don't override each other (it has several types, or a class has several parents), the value from the class whose IRI comes first in alphabetical order is used. To choose another, state it on a more specific class.
+- Only stated types count; OntoBench does not infer types.
+- A style on a class does not change the class's own node. To style the nodes of classes, put a style on `owl:Class`.
+
+If you set a fill but no `ms:color`, the label is black or white, whichever is easier to read.
 
 ## Names
 

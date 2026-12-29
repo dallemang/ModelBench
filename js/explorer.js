@@ -7,6 +7,9 @@
  * to a seed. After each expansion the whole graph is
  * re-laid out with a force-directed (cose) layout computed off-screen, the clicked node is
  * kept where it was, and the other nodes glide straight to their new positions.
+ *
+ * Nodes can be styled by type: ms:style statements on classes, usually in a *.view.ttl file.
+ * The backend works out each node's style (inheritance and overrides); see ontology/ms.ttl.
  */
 
 import { apiGet } from './api.js';
@@ -21,12 +24,100 @@ const NODE_MIN_WIDTH = 70;
 const NODE_MAX_WIDTH = 200;
 const NODE_FONT_SIZE = 13;
 
-function nodeSize(label) {
-  // Approximate text width: ~0.55em per character, wrapped at NODE_MAX_WIDTH
-  const textWidth = label.length * NODE_FONT_SIZE * 0.55;
+// Style properties a node can take from its classes. The names are CSS names, which
+// Cytoscape shares, except `shape`, which is Cytoscape's own.
+const STYLE_PROPERTIES = [
+  'background-color', 'background-opacity', 'border-color', 'border-style', 'border-width',
+  'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'opacity', 'shape'
+];
+
+// Node data field for a style property (Cytoscape's data() mapping doesn't allow hyphens)
+const styleField = name => 'ms_' + name.replace(/-/g, '_');
+
+// Shapes that Cytoscape draws as another shape with equal sides
+const EQUAL_SIDED = { square: 'rectangle', circle: 'ellipse' };
+
+// How much bigger than its text a shape must be for the text to stay inside it.
+// Shapes not listed are close enough to a box to need no extra room.
+const SHAPE_ROOM = {
+  circle: 1.42, ellipse: 1.42, diamond: 2, 'round-diamond': 2, triangle: 2.2, 'round-triangle': 2.2,
+  pentagon: 1.5, 'round-pentagon': 1.5, hexagon: 1.35, 'round-hexagon': 1.35, 'concave-hexagon': 1.35,
+  heptagon: 1.35, 'round-heptagon': 1.35, octagon: 1.2, 'round-octagon': 1.2,
+  rhomboid: 1.6, 'right-rhomboid': 1.6, tag: 1.35, 'round-tag': 1.35, star: 2.8, vee: 2.4
+};
+
+function countLines(words, width) {
+  let lines = 1;
+  let used = 0;
+  words.forEach(word => {
+    if (used && used + 1 + word > width) {
+      lines++;
+      used = word;
+    } else {
+      used += (used ? 1 : 0) + word;
+    }
+  });
+  return lines;
+}
+
+function nodeSize(label, style) {
+  const fontSize = parseFloat(style['font-size']) || NODE_FONT_SIZE;
+  const charWidth = fontSize * 0.55;  // approximate
+  const lineHeight = fontSize * 1.25;
+  const room = SHAPE_ROOM[style.shape] || 1;
+
+  if (style.shape in EQUAL_SIDED) {
+    // Smallest text block at least as wide as it is high that holds every word
+    const words = label.split(/\s+/).map(word => word.length);
+    let chars = Math.max(...words);
+    while (countLines(words, chars) * lineHeight > chars * charWidth) chars++;
+    const textWidth = chars * charWidth + 8;
+    const side = Math.max(NODE_MIN_WIDTH, textWidth * room + 16);
+    return { w: side, h: side, tw: textWidth };
+  }
+
+  // Text on as few lines as fit within NODE_MAX_WIDTH
+  const textWidth = label.length * charWidth;
   const width = Math.max(NODE_MIN_WIDTH, Math.min(NODE_MAX_WIDTH, textWidth + 24));
   const lines = Math.max(1, Math.ceil(textWidth / (NODE_MAX_WIDTH - 24)));
-  return { w: width, h: 18 + lines * NODE_FONT_SIZE * 1.25, tw: width - 16 };
+  return { w: width * room, h: (18 + lines * lineHeight) * room, tw: width - 16 };
+}
+
+/**
+ * Black or white, whichever is easier to read on a CSS color.
+ */
+function readableTextColor(background) {
+  const ctx = document.createElement('canvas').getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillStyle = background;  // ignored if it isn't a valid color
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(v => {
+    const c = v / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return luminance > 0.179 ? '#000000' : '#ffffff';
+}
+
+/**
+ * Node data for a label and the style its classes give it: the size, plus one
+ * `ms_` field per style property, which explorerStyle() maps to the display.
+ */
+function displayData(label, style = {}) {
+  // Leave out values Cytoscape can't use, so those properties keep their defaults
+  const valid = {};
+  STYLE_PROPERTIES.filter(name => name in style).forEach(name => {
+    const value = name === 'shape' ? EQUAL_SIDED[style.shape] || style.shape : style[name];
+    if (cy.style().parse(name, value)) valid[name] = value;
+    else console.warn(`Ignored ms:${name} "${style[name]}" on ${label}: not a valid value`);
+  });
+  if (valid['background-color'] && !valid.color) {
+    valid.color = readableTextColor(valid['background-color']);
+  }
+
+  const data = nodeSize(label, { ...valid, shape: valid.shape && style.shape });
+  Object.entries(valid).forEach(([name, value]) => { data[styleField(name)] = value; });
+  return data;
 }
 
 function explorerStyle() {
@@ -57,9 +148,17 @@ function explorerStyle() {
       selector: 'node.seed',
       style: { 'border-width': 3 }
     },
+    // Styles from the node's classes override everything above; selection still shows
+    ...STYLE_PROPERTIES.map(name => ({
+      selector: `node[${styleField(name)}]`,
+      style: { [name]: `data(${styleField(name)})` }
+    })),
     {
       selector: 'node:selected',
-      style: { 'border-color': '#e8890c', 'border-width': 3 }
+      style: {
+        'border-color': '#e8890c',
+        'border-width': ele => Math.max(3, parseFloat(ele.data(styleField('border-width'))) || 0)
+      }
     },
     // Same look as the property edges in the Class Diagram: label offset along the edge
     {
@@ -127,11 +226,10 @@ function showSelection(node) {
     <button style="margin-left:8px;" onclick="showExplorerNodeDetails(${jsArg(uri)})">Details</button>`);
 }
 
-function addNode(uri, label, position, isSeed = false) {
-  const size = nodeSize(label);
+function addNode(uri, label, style, position, isSeed = false) {
   const node = cy.add({
     group: 'nodes',
-    data: { id: uri, label, ...size },
+    data: { id: uri, label, ...displayData(label, style) },
     position
   });
   if (isSeed) node.addClass('seed');
@@ -161,9 +259,11 @@ export async function openInExplorer(uri) {
   }
 
   let label = uri;
+  let style;
   try {
     const data = await apiGet(`/resource_links?uri=${encodeURIComponent(uri)}&limit=1`);
     label = data.label;
+    style = data.styles[uri];
   } catch (error) {
     setStatus(`<span style="color:#dc3545;">Could not load ${escapeHtml(uri)}: ${escapeHtml(String(error.message || error))}</span>`);
     return;
@@ -175,7 +275,7 @@ export async function openInExplorer(uri) {
     const bb = cy.nodes().boundingBox();
     position = { x: bb.x2 + 150, y: (bb.y1 + bb.y2) / 2 };
   }
-  const node = addNode(uri, label, position, true);
+  const node = addNode(uri, label, style, position, true);
   seeds.add(uri);
 
   cy.nodes().unselect();
@@ -234,7 +334,7 @@ async function expandNode(node) {
       const other = others[idx];
       if (cy.getElementById(other.uri).empty()) {
         const angle = (2 * Math.PI * newUris.indexOf(other.uri)) / newUris.length;
-        addNode(other.uri, other.label, {
+        addNode(other.uri, other.label, data.styles[other.uri], {
           x: center.x + radius * Math.cos(angle),
           y: center.y + radius * Math.sin(angle)
         });

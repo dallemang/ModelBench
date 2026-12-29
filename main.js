@@ -187,6 +187,9 @@ async function handleLoadResponse(response, source) {
       <strong>Main file triples:</strong> ${response.triples_count}<br>
       ${response.total_graphs && response.total_triples ? `<strong>Total dataset:</strong> ${response.total_graphs} graphs, ${response.total_triples} triples` : ''}
       ${response.uri_map_size != null ? `<br><strong>URI map:</strong> ${response.uri_map_size} entries indexed from uploaded directory${response.entry_file ? ` | entry: ${response.entry_file.split(/[\\/]/).pop()}` : ''}` : ''}
+      ${(response.view_files || []).map(view => `<br><strong>View file:</strong> ${view.file} ${view.error
+        ? `<span style="color: #721c24;">could not be loaded: ${view.error.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`
+        : `(${view.triples_count} triples)`}`).join('')}
     </div>
 
     <h3>Graph Statistics</h3>

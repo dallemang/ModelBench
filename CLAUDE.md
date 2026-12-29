@@ -60,7 +60,7 @@ This architecture ensures data consistency and single source of truth for all RD
 
 Three load paths, all ending in `load_imports_recursive()` in `main.py`:
 - `/upload_rdf` — single file from the browser, written to a temp file.
-- `/upload_directory` — whole folder (the frontend sends only RDF files); entry point is `core/ontology.ttl`, else the single ontology no other file imports (`find_root_ontology_files`); every RDF file is indexed into a URI map (`build_ontology_uri_map`) keyed by `@base`, else the `owl:Ontology` subject.
+- `/upload_directory` — whole folder (the frontend sends only RDF files); entry point is `core/ontology.ttl`, else the single ontology no other file imports (`find_root_ontology_files`); every RDF file is indexed into a URI map (`build_ontology_uri_map`) keyed by `@base`, else the `owl:Ontology` subject. View files (`*.view.ttl`) are kept out of that map and loaded separately, each into its own `urn:ontobench:view:` graph.
 - `/load_rdf` — given an http(s) URI, delegates to `load_rdf_uri()` (Follow Your Nose).
 
 Resolution order for each `owl:imports`: (0) URI map, (1) file relative to the importing file, (2) FYN over HTTP, (3) URL heuristic relative to where the importer was actually fetched from. Loads add to the existing dataset; `/clear_dataset` resets it. Known gaps are tracked in `wish.md`.
@@ -87,6 +87,7 @@ Resolution order for each `owl:imports`: (0) URI map, (1) file relative to the i
 - `js/` - Frontend modules (API helpers, Cytoscape diagrams, ring layout, tree view, SPARQL, AI chat)
 - `public/` - Static assets copied into the build, including `HELP.md` (the in-app user guide)
 - `python-backend/server.py` - FastAPI endpoints; `main.py` - RDF loading/query logic; `hierarchy.py`; `ai_*.py` - AI providers/config
+- `ontology/ms.ttl` - Vocabulary for styling Explorer nodes by class (`ms:style`); resolved by `get_node_styles` in `main.py`, drawn by `js/explorer.js`
 - `examples/` - CDMC and FIBO 2025Q4 ontology suites
 - `wish.md` - Known gaps not yet fixed
 - `dist/` - Built frontend (generated)

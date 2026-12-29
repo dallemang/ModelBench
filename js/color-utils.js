@@ -43,8 +43,20 @@ export function generateColorSchemes(numGraphs) {
   });
 }
 
+// Graph sources in the order they were first seen. A source's position decides its
+// color, so every tab shows the same graph in the same color.
+const knownGraphSources = [];
+
 /**
- * Group nodes by graph source and assign color schemes
+ * Forget the assigned colors (call when the dataset is cleared)
+ */
+export function resetGraphColors() {
+  knownGraphSources.length = 0;
+}
+
+/**
+ * Get the color schemes for the graph sources in a hierarchy. A source keeps the
+ * color it was first given; new sources get the next free color.
  * @param {Array} hierarchy - Array of root nodes
  * @returns {Object} Map of graph sources to color schemes
  */
@@ -63,14 +75,17 @@ export function assignColorsToGraphs(hierarchy) {
   
   hierarchy.forEach(root => collectGraphSources(root));
   
-  // Generate color schemes
+  // Register sources not seen before, after the ones that already have a color
   const graphSourcesList = Array.from(graphSources);
-  const colorSchemes = generateColorSchemes(graphSourcesList.length);
+  graphSourcesList.forEach(source => {
+    if (!knownGraphSources.includes(source)) knownGraphSources.push(source);
+  });
+  const colorSchemes = generateColorSchemes(knownGraphSources.length);
   
   // Create mapping
   const colorMap = {};
-  graphSourcesList.forEach((source, index) => {
-    colorMap[source] = colorSchemes[index] || { 
+  graphSourcesList.forEach(source => {
+    colorMap[source] = colorSchemes[knownGraphSources.indexOf(source)] || { 
       root: '#28A745', 
       descendant: '#4A90E2', 
       orphaned: '#D8A7CA',

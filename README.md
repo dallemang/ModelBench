@@ -106,7 +106,7 @@ Two additional layouts are available: **Single Ring** (all classes on one ring) 
 
 ### Color-Coded Ontology Distinction
 
-Each imported ontology gets a distinct color (using golden-angle hue spacing for maximum visual separation). Root classes use a stronger shade; descendants use a lighter shade. A legend in the upper-left of the diagram shows which color corresponds to which ontology.
+Each imported ontology gets a distinct color (using golden-angle hue spacing for maximum visual separation), and keeps that color in the Class Hierarchy, Import Hierarchy and Class Diagram tabs. Root classes use a stronger shade; descendants use a lighter shade. A legend in the upper-left of the diagram shows which color corresponds to which ontology.
 
 ### Dark Mode
 

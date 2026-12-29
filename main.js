@@ -2,7 +2,7 @@ import { apiGet, apiPost, apiUpload, BACKEND } from './js/api.js';
 import { createClassDiagram, resetViewportState } from './js/cytoscape-renderer.js';
 import { switchTab, resetLayout, fitToScreen, debugDiagramData, setLayoutType, setHierarchyData, getCurrentLayoutType, toggleDark } from './js/ui-controls.js';
 import { buildTreeHtml, selectClass, loadClassInstancesPage, openResource, openClassFromDetails, navigateBack, selectOntology, selectConcept, toggleNode, setTreeState, getClassData, getConceptData, resetConceptData, getNamespaces, countClasses } from './js/tree-builder.js';
-import { assignColorsToGraphs } from './js/color-utils.js';
+import { assignColorsToGraphs, resetGraphColors } from './js/color-utils.js';
 import { openInExplorer, fitExplorer, clearExplorer } from './js/explorer.js';
 
 // Helper function to render import details recursively
@@ -265,18 +265,19 @@ async function handleLoadResponse(response, source) {
     importsTableContainer.innerHTML = buildImportsTable(response.imports);
   }
 
+  // Import hierarchy goes first: it fixes each ontology's color for the other tabs
+  try {
+    await buildImportHierarchyFromBackend();
+  } catch (error) {
+    console.error('Import hierarchy failed, but continuing:', error);
+  }
+
   await buildHierarchyFromBackend();
 
   try {
     await buildSkosHierarchyFromBackend();
   } catch (error) {
     console.error('SKOS hierarchy failed, but continuing:', error);
-  }
-
-  try {
-    await buildImportHierarchyFromBackend();
-  } catch (error) {
-    console.error('Import hierarchy failed, but continuing:', error);
   }
 
   switchTab('hierarchy');
@@ -428,6 +429,7 @@ async function closeDataset() {
       
       // Reset tree state
       setTreeState({}, {});
+      resetGraphColors();
       
       console.log('Dataset closed and UI cleared');
     } else {

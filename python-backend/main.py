@@ -1353,10 +1353,17 @@ def get_layout_rules(nodes):
         except ValueError:
             priority = 0
             invalid.append(f'ms:priority on {name}')
+        try:
+            gap = float(min(given["gap"], key=str)) if "gap" in given else None
+            if gap is not None and not 0 <= gap <= 10000:
+                raise ValueError
+        except ValueError:
+            gap = None
+            invalid.append(f'ms:gap on {name}')
         directly = "directly " if true("adjacent") else ""
 
         def add(kind, text, **rule):
-            rules.append({"kind": kind, "text": text, "priority": priority, **rule})
+            rules.append({"kind": kind, "text": text, "priority": priority, "gap": gap, **rule})
 
         for key, words in LAYOUT_RELATIONS.items():
             for other in given.get(key, []):
@@ -1387,7 +1394,7 @@ def get_layout_rules(nodes):
         if true("pinned"):
             add("pin", f"{name} pinned", nodes=[n for n in nodes if n == str(subject)])
 
-        known = {*LAYOUT_RELATIONS, *LAYOUT_VALUES, "order-by", "adjacent", "pinned", "priority"}
+        known = {*LAYOUT_RELATIONS, *LAYOUT_VALUES, "order-by", "adjacent", "gap", "pinned", "priority"}
         invalid += [f"ms:{key} on {name}" for key in given if key not in known]
 
     return {"rules": sorted(rules, key=lambda r: (-r["priority"], r["text"])), "invalid": sorted(set(invalid))}

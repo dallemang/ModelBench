@@ -3,13 +3,13 @@
  *
  * The rules become constraints on the x and y of pairs of nodes. They are taken in order of
  * priority, and a constraint that contradicts the ones before it, or would put one node on top
- * of another, is left out, so a rule is followed as far as the others allow. WebCola then finds positions that keep linked nodes
- * together and nodes from overlapping, within those constraints.
+ * of another, is left out, so a rule is followed as far as the others allow. WebCola then finds
+ * positions that keep linked nodes together and nodes from overlapping, within those constraints.
  */
 
 import cola from 'webcola/dist/src/layout.js';
 
-const GAP = 60;        // room between nodes that a rule places beside each other
+const GAP = 60;        // room between nodes that a rule places beside each other, unless it has an ms:gap
 const MARGIN = 30;     // room between any two nodes
 const CHAR_WIDTH = 7;  // of a link's label, approximately
 
@@ -142,14 +142,14 @@ export function positionsByRules(cy, rules) {
   }));
 
   // Distance between the centers of two nodes that are side by side on an axis
-  const distance = (axis, a, b) => axis === 'x'
-    ? (width[a] + width[b]) / 2 + Math.max(GAP, labelBetween.get(`${a},${b}`) || 0)
-    : (height[a] + height[b]) / 2 + GAP;
+  const distance = (axis, a, b, gap) => axis === 'x'
+    ? (width[a] + width[b]) / 2 + Math.max(gap ?? GAP, labelBetween.get(`${a},${b}`) || 0)
+    : (height[a] + height[b]) / 2 + (gap ?? GAP);
   // b goes in the given direction from a
-  const beside = (direction, a, b, exact = false) => {
+  const beside = (direction, a, b, { exact = false, gap } = {}) => {
     const [axis, forwards] = DIRECTIONS[direction];
     const [first, second] = forwards ? [a, b] : [b, a];
-    return { axis, a: first, b: second, gap: distance(axis, first, second), exact };
+    return { axis, a: first, b: second, gap: distance(axis, first, second, gap), exact };
   };
   const inLine = (axis, a, b) => ({ axis, a, b, gap: 0, exact: true });
 
@@ -165,27 +165,32 @@ export function positionsByRules(cy, rules) {
   const unmet = [];
   const idle = [];
   const shared = [];  // nodes directly beside several others: [axis, node, the others]
+  const rows = [];    // those of them whose rule has a gap: [axis, node, the others, gap]
 
   // Pairs of nodes, the second in some direction from the first
-  function placePairs({ direction, adjacent }, pairs) {
+  function placePairs({ direction, adjacent, gap }, pairs) {
     const [axis] = DIRECTIONS[direction];
+    const across = axis === 'x' ? 'y' : 'x';
     const partners = new Map();
     pairs.flat().forEach(node => partners.set(node, (partners.get(node) || 0) + 1));
     if (adjacent) {
       partners.forEach((count, node) => {
-        if (count > 1) shared.push([axis, node, pairs.filter(pair => pair.includes(node)).map(([a, b]) => a === node ? b : a)]);
+        if (count === 1) return;
+        const others = pairs.filter(pair => pair.includes(node)).map(([a, b]) => a === node ? b : a);
+        shared.push([axis, node, others]);
+        if (gap !== null) rows.push([across, node, others, gap]);
       });
     }
     const failed = pairs.filter(([a, b]) => {
-      if (!adjacent) return !constraints.add([beside(direction, a, b)]);
+      if (!adjacent) return !constraints.add([beside(direction, a, b, { gap })]);
       // Directly beside: close by, and level too if neither has another partner to share with
       const single = partners.get(a) === 1 && partners.get(b) === 1;
-      const level = inLine(axis === 'x' ? 'y' : 'x', a, b);
-      if (constraints.add([beside(direction, a, b, true), ...(single ? [level] : [])])) return false;
+      const level = inLine(across, a, b);
+      if (constraints.add([beside(direction, a, b, { exact: true, gap }), ...(single ? [level] : [])])) return false;
       // Otherwise as much of that as possible, and the rule counts as not followed
-      constraints.add([beside(direction, a, b, true)])
-        || constraints.add([beside(direction, a, b), ...(single ? [level] : [])])
-        || constraints.add([beside(direction, a, b)]);
+      constraints.add([beside(direction, a, b, { exact: true, gap })])
+        || constraints.add([beside(direction, a, b, { gap }), ...(single ? [level] : [])])
+        || constraints.add([beside(direction, a, b, { gap })]);
       return true;
     });
     return [failed.length, pairs.length];
@@ -203,21 +208,21 @@ export function positionsByRules(cy, rules) {
       const pairs = links.filter(link => rule.predicates.includes(link.predicate)).map(link => [link.source, link.target]);
       return placePairs(rule, [...new Map(pairs.map(pair => [pair.join(), pair])).values()]);
     },
-    order({ direction, groups }) {
+    order({ direction, groups, gap }) {
       const steps = groups.slice(1).flatMap((group, i) => groups[i].flatMap(before =>
         group.map(after => [index.get(before), index.get(after)])));
-      return [steps.filter(([a, b]) => !constraints.add([beside(direction, a, b)])).length, steps.length];
+      return [steps.filter(([a, b]) => !constraints.add([beside(direction, a, b, { gap })])).length, steps.length];
     },
     align({ direction, nodes }) {
       const [first, ...rest] = nodes.map(id => index.get(id));
       const axis = direction === 'row' ? 'y' : 'x';
       return [rest.filter(node => !constraints.add([inLine(axis, first, node)])).length, rest.length];
     },
-    side({ direction, nodes }) {
+    side({ direction, nodes, gap }) {
       const members = new Set(nodes.map(id => index.get(id)));
       const others = elements.map((_, i) => i).filter(i => !members.has(i));
       const pairs = [...members].flatMap(member => others.map(other => [other, member]));
-      return [pairs.filter(([a, b]) => !constraints.add([beside(direction, a, b)])).length, pairs.length];
+      return [pairs.filter(([a, b]) => !constraints.add([beside(direction, a, b, { gap })])).length, pairs.length];
     }
   };
   rules.filter(rule => rule.kind !== 'pin')
@@ -232,7 +237,7 @@ export function positionsByRules(cy, rules) {
     ...node.position(), width: width[i] + MARGIN, height: height[i] + MARGIN,
     ...(pinned.has(node.id()) && { fixed: 1, fixedWeight: 1e6 })
   }));
-  new cola.Layout()
+  const solve = () => new cola.Layout()
     .nodes(nodes)
     .links(links.map(({ source, target, labelWidth }) => ({
       source, target,
@@ -245,6 +250,24 @@ export function positionsByRules(cy, rules) {
     .avoidOverlaps(true)
     .handleDisconnected(false)
     .start(20, 30, 100, 0, false, false);
+  solve();
+
+  // Space out the nodes that share a side, in the order they are in now, centered on the one they
+  // are beside where that is possible
+  rows.forEach(([axis, node, others, gap]) => {
+    const size = axis === 'x' ? width : height;
+    const order = [...others].sort((a, b) => nodes[a][axis] - nodes[b][axis]);
+    let end = -(order.reduce((sum, i) => sum + size[i], 0) + gap * (order.length - 1)) / 2;
+    const centered = order.map(i => {
+      const offset = end + size[i] / 2;
+      end += size[i] + gap;
+      return { axis, a: node, b: i, gap: offset, exact: true };
+    });
+    if (!constraints.add(centered)) {
+      order.slice(1).forEach((b, i) => constraints.add([{ axis, a: order[i], b, gap: (size[order[i]] + size[b]) / 2 + gap }]));
+    }
+  });
+  if (rows.length) solve();
 
   // Center a node on the ones it is beside, if no rule or other node is in the way
   shared.forEach(([axis, node, others]) => {
@@ -254,13 +277,48 @@ export function positionsByRules(cy, rules) {
     const middle = {
       ...nodes[node], [across]: (Math.min(...others.map(i => nodes[i][across])) + Math.max(...others.map(i => nodes[i][across]))) / 2
     };
-    const overlaps = nodes.some((other, i) => i !== node
-      && Math.abs(other.x - middle.x) < (other.width + middle.width) / 2 - MARGIN
-      && Math.abs(other.y - middle.y) < (other.height + middle.height) / 2 - MARGIN);
-    if (!overlaps) nodes[node][across] = middle[across];
+    if (clearPlace(nodes, node, middle, width, height)) nodes[node][across] = middle[across];
   });
+
+  moveApart(nodes, elements.map((node, i) => pinned.has(node.id()) ? []
+    : ['x', 'y'].filter(axis => !constraints.list.some(c => c.axis === axis && (c.a === i || c.b === i)))), width, height);
 
   const positions = new Map(elements.map((node, i) =>
     [node.id(), pinned.has(node.id()) ? { ...node.position() } : { x: nodes[i].x, y: nodes[i].y }]));
   return { positions, unmet, idle };
+}
+
+/** Whether node i would be clear of all the others at the given place. */
+function clearPlace(nodes, i, { x, y }, width, height) {
+  return nodes.every((other, j) => j === i
+    || Math.abs(other.x - x) >= (width[j] + width[i]) / 2
+    || Math.abs(other.y - y) >= (height[j] + height[i]) / 2);
+}
+
+/**
+ * WebCola can leave a node on top of another. Move it to the nearest clear place, along the axes
+ * on which no rule holds it.
+ * @param {Object[]} nodes - with x and y
+ * @param {string[][]} free - the axes each node can be moved along
+ * @param {number[]} width - of each node
+ * @param {number[]} height - of each node
+ */
+function moveApart(nodes, free, width, height) {
+  const clear = (i, place) => clearPlace(nodes, i, place, width, height);
+  nodes.map((_, i) => i).sort((a, b) => free[b].length - free[a].length).forEach(i => {
+    const { x, y } = nodes[i];
+    if (!free[i].length || clear(i, nodes[i])) return;
+    for (let distance = 10; distance <= 2000; distance += 10) {
+      const place = Array.from({ length: 16 }, (_, k) => k * Math.PI / 8)
+        .map(angle => ({
+          x: free[i].includes('x') ? x + distance * Math.cos(angle) : x,
+          y: free[i].includes('y') ? y + distance * Math.sin(angle) : y
+        }))
+        .find(candidate => clear(i, candidate));
+      if (place) {
+        Object.assign(nodes[i], place);
+        return;
+      }
+    }
+  });
 }

@@ -137,7 +137,7 @@ t:ShareExchange ms:style [
     ms:background-image "repeating-linear-gradient(45deg, #5b9bd5 0px 8px, #add8e6 8px 16px)" ] .
 ```
 
-Other kinds of image and gradient are not supported.
+Several of them separated by commas are drawn on top of each other, the first on top, over `ms:background-color`. With `transparent` or see-through colors such as `rgba(91, 155, 213, 0.5)`, stripes that cross make plaids and diamonds. Other kinds of image and gradient are not supported.
 
 **Inheritance:** a style applies to instances of the class and of its subclasses, and each property is inherited separately.
 
@@ -162,6 +162,7 @@ cae:CorporateAction  ms:layout [ ms:order-by oc:hasEventDateValue ; ms:direction
 - **Link direction:** `ms:direction` on a property makes its links point `right`, `left`, `up` or `down`.
 - **Beside each other:** `ms:above`, `ms:below`, `ms:left-of` and `ms:right-of` place the instances of a class beside those of another class that they are linked to, or one resource beside another.
 - **Directly beside:** add `ms:adjacent true` to either of those to keep the nodes close and level. Several on the same side are lined up along their near edges.
+- **Spacing:** add `ms:gap 120` to leave more room (60 if not stated), and to space several on the same side that far apart, centered.
 - **Order:** `ms:order-by` puts instances in order of a property's values, going right unless `ms:direction` says otherwise.
 - **Row or column:** `ms:align "row"` or `"column"`.
 - **Side:** `ms:side "top"`, `"bottom"`, `"left"` or `"right"` puts instances on that side of everything else.

@@ -100,6 +100,15 @@ function nodeSize(label, style) {
 }
 
 /**
+ * Read a list of layers of stripes, the top one first, as in CSS.
+ * @returns {Object[]|null} null if any of them is something other than stripes
+ */
+function parseStripeLayers(value) {
+  const layers = value.split(/,(?=\s*repeating-linear-gradient\()/i).map(parseStripes);
+  return layers.every(Boolean) ? layers : null;
+}
+
+/**
  * Read a CSS repeating-linear-gradient() whose stops are all in pixels, such as
  * "repeating-linear-gradient(45deg, #5b9bd5 0px 8px, #add8e6 8px 16px)".
  * @returns {{angle: number, stops: {color, at}[]}|null} null if it is anything else
@@ -123,10 +132,18 @@ function parseStripes(value) {
 }
 
 /**
- * Stripes as an SVG image the size of the node. (Cytoscape has gradients, but not
+ * Layers of stripes as an SVG image the size of the node. (Cytoscape has gradients, but not
  * repeating ones.) The stripes keep their width whatever the size of the node.
  */
-function stripesImage({ angle, stops }, width, height) {
+function stripesImage(layers, width, height) {
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+      ${layers.map((layer, i) => stripesLayer(layer, `s${i}`, width, height)).reverse().join('')}
+    </svg>`);
+}
+
+/** One layer of stripes, as SVG elements. */
+function stripesLayer({ angle, stops }, id, width, height) {
   // CSS angles are clockwise from "up"; the gradient starts at the corner it points away from
   const radians = angle * Math.PI / 180;
   const [dx, dy] = [Math.sin(radians), -Math.cos(radians)];
@@ -137,11 +154,8 @@ function stripesImage({ angle, stops }, width, height) {
   const [x2, y2] = point(last);
   const stopTags = stops.map(({ color, at }) =>
     `<stop offset="${(at - first) / (last - first)}" stop-color="${escapeHtml(color).replace(/"/g, '&quot;')}"/>`).join('');
-  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
-      <linearGradient id="s" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stopTags}</linearGradient>
-      <rect width="100%" height="100%" fill="url(#s)"/>
-    </svg>`);
+  return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stopTags}</linearGradient>
+      <rect width="100%" height="100%" fill="url(#${id})"/>`;
 }
 
 /**
@@ -175,7 +189,7 @@ function luminance(color) {
 function displayData(label, style = {}) {
   // Leave out values Cytoscape can't use, so those properties keep their defaults
   const valid = {};
-  const stripes = parseStripes(style['background-image'] || '');
+  const stripes = parseStripeLayers(style['background-image'] || '');
   STYLE_PROPERTIES.filter(name => name in style).forEach(name => {
     const value = name === 'shape' ? EQUAL_SIDED[style.shape] || style.shape : style[name];
     if (name === 'background-image' ? stripes : cy.style().parse(name, value)) valid[name] = value;
@@ -185,7 +199,10 @@ function displayData(label, style = {}) {
     }
   });
   if (!valid.color && (stripes || valid['background-color'])) {
-    valid.color = readableTextColor(...(stripes ? stripes.stops.map(stop => stop.color) : [valid['background-color']]));
+    const colors = (stripes || []).flatMap(layer => layer.stops.map(stop => stop.color)).filter(color => color !== 'transparent');
+    // The fill shows through where there are several layers
+    if (valid['background-color'] && stripes?.length !== 1) colors.push(valid['background-color']);
+    valid.color = readableTextColor(...colors);
   }
 
   const data = nodeSize(label, { ...valid, shape: valid.shape && style.shape });

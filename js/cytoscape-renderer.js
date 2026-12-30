@@ -589,11 +589,11 @@ function getCytoscapeStyle(nodes = []) {
         'target-arrow-shape': 'triangle',
         'curve-style': 'bezier',
         'arrow-scale': 1.2,
-        'label': ele => ele.data('label') ? `\u2060\n${ele.data('label')}\n\u2060` : '',
+        // Trailing blank lines keep the label beside the edge at any angle (as in explorer.js)
+        'label': ele => ele.data('label') ? `${ele.data('label')}\n\n\u2060` : '',
         'font-size': '15px',
         'text-wrap': 'wrap',
         'text-rotation': 'autorotate',
-        'text-margin-y': -10,
         'color': lineColor(),
         'text-outline-width': 0,
         'text-outline-color': 'transparent'

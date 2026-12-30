@@ -38,6 +38,8 @@ from main import (
     get_class_instances,
     get_resource_description,
     get_resource_links,
+    get_node_styles,
+    update_view_file,
     build_ontology_context_for_ai,
     clear_dataset
 )
@@ -80,6 +82,13 @@ class LoadRdfRequest(BaseModel):
 
 class QueryRequest(BaseModel):
     sparql_query: str
+
+class ViewFileRequest(BaseModel):
+    path: str
+    content: Optional[str] = None  # None if the file was deleted
+
+class NodeStylesRequest(BaseModel):
+    uris: List[str]
 
 class AddTripleRequest(BaseModel):
     subject: str
@@ -255,6 +264,21 @@ def resource_links_endpoint(uri: str, limit: int = 100):
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
     return result
+
+@app.post("/view_file")
+def view_file_endpoint(request: ViewFileRequest):
+    """Replace one view file's triples after it was edited, added or deleted"""
+    if main.current_dataset is None:
+        raise HTTPException(status_code=400, detail="No dataset currently loaded")
+    # A syntax error in the file is part of a normal response, in "error"
+    return update_view_file(request.path, request.content)
+
+@app.post("/node_styles")
+def node_styles_endpoint(request: NodeStylesRequest):
+    """Explorer styles for resources, from their classes"""
+    if main.current_dataset is None:
+        raise HTTPException(status_code=400, detail="No dataset currently loaded")
+    return {"styles": get_node_styles([URIRef(uri) for uri in request.uris])}
 
 @app.get("/hierarchy")
 def get_current_hierarchy():

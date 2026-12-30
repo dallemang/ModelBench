@@ -11,6 +11,7 @@ import uuid
 from urllib.parse import quote
 from rdflib import Graph, Dataset, Namespace, URIRef, Literal, BNode
 from rdflib.namespace import RDF, RDFS, OWL, SKOS
+from rdflib.util import guess_format
 
 # Import hierarchy building functions
 from hierarchy import (
@@ -454,16 +455,32 @@ def load_rdf_directory(temp_dir):
 
 
 def load_view_file(file_path, temp_dir):
-    """Add one view file to the current dataset; a broken one is reported, not fatal."""
-    name = os.path.relpath(file_path, temp_dir)
+    """Add one view file from an uploaded directory to the current dataset."""
+    with open(file_path, 'rb') as f:
+        return update_view_file(os.path.relpath(file_path, temp_dir), f.read())
+
+
+def update_view_file(name, content):
+    """Replace a view file's triples in the current dataset, or remove them if content is None.
+
+    A broken file is reported, not fatal, and leaves its earlier triples in place.
+    `name` is the file's path from the loaded folder, starting with the folder's name.
+    """
+    name = name.replace(os.sep, '/')
+    # Named after the file, so it can never replace the graph of the data it styles
+    graph_uri = URIRef(f"urn:ontobench:view:{quote(name)}")
+    if content is None:
+        current_dataset.remove_graph(graph_uri)
+        return {"file": name, "deleted": True}
     try:
         view = Graph()
-        view.parse(file_path)
+        view.parse(data=content, format=guess_format(name) or 'turtle')
     except Exception as e:
         print(f"Could not load view file {name}: {e}", file=sys.stderr)
-        return {"file": name, "error": str(e)}
-    # Named after the file, so it can never replace the graph of the data it styles
-    graph = current_dataset.graph(URIRef(f"urn:ontobench:view:{quote(name)}"))
+        # rdflib's Turtle errors also quote the file as raw bytes; keep the line and the reason
+        turtle_error = re.match(r'at line (\d+) of <.*?>:\s*Bad syntax \((.*)\) at ', str(e), re.S)
+        return {"file": name, "error": "line {}: {}".format(*turtle_error.groups()) if turtle_error else str(e)}
+    graph = current_dataset.graph(graph_uri)
     graph.remove((None, None, None))
     for triple in view:
         graph.add(triple)

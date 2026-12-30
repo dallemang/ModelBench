@@ -423,6 +423,20 @@
         font-size: 12px;
         color: #666;
       }
+      #explorer-style-status {
+        margin-left: auto;
+        flex-shrink: 0;
+        max-width: 45%;
+        max-height: 80px;
+        overflow: auto;
+        font-size: 12px;
+        color: #2e7d32;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #explorer-style-status.error {
+        color: #c62828;
+      }
       #explorer-status {
         font-size: 13px;
         padding: 0 10px;
@@ -896,6 +910,7 @@
                 <button onclick="fitExplorer()">Fit to Screen</button>
                 <button onclick="clearExplorer()">Clear</button>
                 <span class="explorer-hint">Double-click a node to expand or collapse its links (both directions; arrows show which way). Add resources with "Open in Explorer" on an instance's details.</span>
+                <span id="explorer-style-status"></span>
               </div>
               <div id="explorer-status"></div>
               <div id="explorer-container"></div>

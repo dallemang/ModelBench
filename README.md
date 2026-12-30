@@ -64,7 +64,7 @@ The **File** menu has three ways in. See **Help > User Guide** in the app for de
 
 - **Load file...** uploads one file. Imports that point at web URIs are fetched live; imports of other local files are not, because only the one file is uploaded.
 - **Load directory...** uploads a folder's RDF files and resolves `owl:imports` between them by ontology URI. The entry point is `core/ontology.ttl` if present, otherwise the one ontology in the folder that no other file imports.
-- View files (`*.view.ttl`) in a loaded directory style the Explorer's nodes by class. The vocabulary is in `ontology/ms.ttl`; **Help > User Guide** explains it.
+- View files (`*.view.ttl`) in a loaded directory style the Explorer's nodes by class. The vocabulary is in `ontology/ms.ttl`; **Help > User Guide** explains it. If you drag the folder onto the page in Chrome or Edge instead, saving a view file restyles the Explorer live.
 - **Load from URL...** fetches an ontology from the web and recursively follows all its `owl:imports` ("Follow Your Nose").
 
 Loads accumulate; use **File > Clear** to start over.

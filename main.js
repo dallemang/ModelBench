@@ -3,7 +3,8 @@ import { createClassDiagram, resetViewportState } from './js/cytoscape-renderer.
 import { switchTab, resetLayout, fitToScreen, debugDiagramData, setLayoutType, setHierarchyData, getCurrentLayoutType, toggleRestrictions, toggleDark } from './js/ui-controls.js';
 import { buildTreeHtml, selectClass, loadClassInstancesPage, openResource, openClassFromDetails, navigateBack, selectOntology, selectConcept, toggleNode, setTreeState, getClassData, getConceptData, resetConceptData, getNamespaces, countClasses } from './js/tree-builder.js';
 import { assignColorsToGraphs, resetGraphColors } from './js/color-utils.js';
-import { openInExplorer, fitExplorer, clearExplorer } from './js/explorer.js';
+import { openInExplorer, fitExplorer, clearExplorer, refreshExplorerStyles, showStyleStatus } from './js/explorer.js';
+import { isRdfFile, readFolder, watchFolder, stopWatchingFolders } from './js/folder-watch.js';
 
 // Helper function to render import details recursively
 function renderImportDetails(imports, level = 0) {
@@ -305,45 +306,105 @@ async function loadDirectory() {
     const allFiles = Array.from(input.files);
     input.value = '';
     if (allFiles.length === 0) return;
-
-    // Only RDF files matter to the loader; skip data, scripts, etc. to keep the upload small
-    const rdfExtensions = ['.ttl', '.owl', '.rdf', '.n3', '.nt'];
-    const files = allFiles.filter(f => rdfExtensions.some(ext => f.name.toLowerCase().endsWith(ext)));
-
-    const dirName = allFiles[0].webkitRelativePath.split('/')[0];
-    resetViewportState();
-    const graphStats = document.getElementById('graph-stats');
-    document.getElementById('tab-container').style.display = 'block';
-    switchTab('log');
-    if (files.length === 0) {
-      graphStats.innerHTML = `<p style="color: #dc3545;">No RDF files (${rdfExtensions.join(', ')}) found in ${dirName}.</p>`;
-      return;
-    }
-    const skipped = allFiles.length - files.length;
-    graphStats.innerHTML = `<p>Uploading directory: ${dirName} (${files.length} RDF files${skipped ? `, ${skipped} other files skipped` : ''})...</p>`;
-
-    try {
-      const form = new FormData();
-      for (const file of files) {
-        form.append('files', file);
-        form.append('paths', file.webkitRelativePath);
-      }
-      const res = await fetch(BACKEND + '/upload_directory', { method: 'POST', body: form });
-      const data = await res.json().catch(() => ({ error: res.statusText }));
-      if (!res.ok) throw new Error(data.detail || data.error || res.statusText);
-      await handleLoadResponse(data, dirName);
-    } catch (error) {
-      graphStats.innerHTML = `
-        <div style="color: #dc3545; padding: 15px; background: #f8d7da; border: 1px solid #f5c6cb; border-radius: 4px; margin-bottom: 15px;">
-          <strong>Backend Error:</strong> ${error}
-        </div>
-      `;
-      document.getElementById('tab-container').style.display = 'block';
-      switchTab('log');
-    }
+    await uploadDirectory(allFiles[0].webkitRelativePath.split('/')[0], () => ({
+      files: allFiles.filter(f => isRdfFile(f.name)).map(f => ({ path: f.webkitRelativePath, file: f })),
+      total: allFiles.length
+    }));
   };
 
   input.click();
+}
+
+// Dropping a folder on the page loads it too. In Chrome and Edge that gives access to the
+// folder itself, not copies of its files, so its view files can be watched. (So does
+// showDirectoryPicker(), but its dialog showed no subfolders on a Mac where this one works.)
+const isFileDrag = event => event.dataTransfer?.types.includes('Files');
+
+window.addEventListener('dragover', event => {
+  if (isFileDrag(event)) event.preventDefault();
+});
+
+window.addEventListener('drop', async event => {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();  // or the browser would leave the page to show the file
+  const item = [...event.dataTransfer.items].find(i => i.kind === 'file');
+  if (!item?.getAsFileSystemHandle) {
+    alert('This browser can\'t load a dropped folder. Use File > Load directory... instead.');
+    return;
+  }
+  const folder = await item.getAsFileSystemHandle();
+  if (folder?.kind !== 'directory') {
+    alert('Drop a folder here, or use File > Load file... for a single file.');
+    return;
+  }
+  const loaded = await uploadDirectory(folder.name, () => readFolder(folder));
+  if (loaded) watchFolder(folder, loaded.stamps, applyViewFileChanges);
+});
+
+/**
+ * Send a folder's RDF files to the backend and show the result. Only RDF files matter to
+ * the loader; data, scripts, etc. are skipped to keep the upload small.
+ * @param {function} read - returns {files: [{path, file}], total}, the RDF files and the
+ *   number of files of any kind
+ * @returns what `read` returned if the folder was loaded, otherwise null
+ */
+async function uploadDirectory(dirName, read) {
+  resetViewportState();
+  const graphStats = document.getElementById('graph-stats');
+  document.getElementById('tab-container').style.display = 'block';
+  switchTab('log');
+  graphStats.innerHTML = `<p>Reading directory: ${dirName}...</p>`;
+
+  try {
+    const contents = await read();
+    const { files, total } = contents;
+    if (files.length === 0) {
+      graphStats.innerHTML = `<p style="color: #dc3545;">No RDF files (.ttl, .owl, .rdf, .n3, .nt) found in ${dirName}.</p>`;
+      return null;
+    }
+    const skipped = total - files.length;
+    graphStats.innerHTML = `<p>Uploading directory: ${dirName} (${files.length} RDF files${skipped ? `, ${skipped} other files skipped` : ''})...</p>`;
+
+    const form = new FormData();
+    for (const { path, file } of files) {
+      form.append('files', file);
+      form.append('paths', path);
+    }
+    const res = await fetch(BACKEND + '/upload_directory', { method: 'POST', body: form });
+    const data = await res.json().catch(() => ({ error: res.statusText }));
+    if (!res.ok) throw new Error(data.detail || data.error || res.statusText);
+    await handleLoadResponse(data, dirName);
+    return data.success ? contents : null;
+  } catch (error) {
+    graphStats.innerHTML = `
+      <div style="color: #dc3545; padding: 15px; background: #f8d7da; border: 1px solid #f5c6cb; border-radius: 4px; margin-bottom: 15px;">
+        <strong>Backend Error:</strong> ${error}
+      </div>
+    `;
+    document.getElementById('tab-container').style.display = 'block';
+    switchTab('log');
+    return null;
+  }
+}
+
+const brokenViewFiles = new Map();  // path -> backend result, until the file is fixed
+
+/**
+ * Apply edited, added and deleted view files to the dataset, then restyle the Explorer.
+ */
+async function applyViewFileChanges(changes) {
+  try {
+    for (const change of changes) {
+      const result = await apiPost('/view_file', change);
+      if (result.error) brokenViewFiles.set(change.path, result);
+      else brokenViewFiles.delete(change.path);
+    }
+    const ignored = await refreshExplorerStyles();
+    showStyleStatus([...brokenViewFiles.values()], ignored);
+  } catch (error) {
+    showStyleStatus([{ file: 'Styles', error: error.message }], []);
+    throw error;  // so the watcher tries again
+  }
 }
 
 async function loadFile() {
@@ -389,6 +450,10 @@ async function loadFile() {
 // Function to close/clear the dataset
 async function closeDataset() {
   try {
+    stopWatchingFolders();
+    brokenViewFiles.clear();
+    showStyleStatus(null);
+
     // Call the backend to clear the dataset
     const response = await apiPost('/clear_dataset', {});
     

@@ -104,9 +104,11 @@ eq:CommonShare         ms:style [ ms:background-color "#800080" ] .
 
 A common share is a financial instrument, so it is drawn as a purple square. Other financial instruments are squares with the default fill.
 
-**Where to put them:** in a file whose name ends in `.view.ttl`, in the same folder as the data. **Load directory...** loads every view file in the folder; nothing needs to import them. The Log tab lists the view files it loaded. After changing one, use **Clear** and load the folder again.
+**Where to put them:** in a file whose name ends in `.view.ttl`, in the same folder as the data. **Load directory...** loads every view file in the folder; nothing needs to import them. The Log tab lists the view files it loaded.
 
-**Properties:** `ms:background-color`, `ms:background-opacity`, `ms:border-color`, `ms:border-style`, `ms:border-width`, `ms:color` (the label text), `ms:font-family`, `ms:font-size`, `ms:font-style`, `ms:font-weight`, `ms:opacity` and `ms:shape`. Names and values are the CSS ones, with sizes in pixels. `ms:shape` is not in CSS: it takes `square`, `circle`, or a [Cytoscape.js node shape](https://js.cytoscape.org/#style/node-body) such as `ellipse`, `diamond` or `hexagon`. A value that isn't valid is ignored, with a warning in the browser console.
+**Changing styles:** in Chrome or Edge, load the folder by dragging it from Finder or File Explorer onto the OntoBench page, and OntoBench keeps watching it. Save a view file, and the Explorer restyles its nodes within a second or two, without moving them. Adding or deleting a view file works too. The right end of the Explorer's toolbar says when the styles were last updated. If a file has a syntax error, the error is shown there and the file's previous styles stay until you fix it. Only view files are watched: after changing the data, use **Clear** and load the folder again. A folder loaded with **Load directory...** is not watched, so do the same there after changing a view file.
+
+**Properties:** `ms:background-color`, `ms:background-opacity`, `ms:border-color`, `ms:border-style`, `ms:border-width`, `ms:color` (the label text), `ms:font-family`, `ms:font-size`, `ms:font-style`, `ms:font-weight`, `ms:opacity` and `ms:shape`. Names and values are the CSS ones, with sizes in pixels. `ms:shape` is not in CSS: it takes `square`, `circle`, or a [Cytoscape.js node shape](https://js.cytoscape.org/#style/node-body) such as `ellipse`, `diamond` or `hexagon`. A value that isn't valid is ignored, with a warning in the browser console, and in the Explorer's toolbar if you were editing a view file.
 
 **Inheritance:** a style applies to instances of the class and of its subclasses, and each property is inherited separately.
 

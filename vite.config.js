@@ -17,6 +17,8 @@ export default defineConfig(async () => ({
       '/class_instances': 'http://localhost:8000',
       '/resource': 'http://localhost:8000',
       '/resource_links': 'http://localhost:8000',
+      '/view_file': 'http://localhost:8000',
+      '/node_styles': 'http://localhost:8000',
       '/dump': 'http://localhost:8000',
       '/resolve_import_path': 'http://localhost:8000',
       '/graph_info': 'http://localhost:8000',

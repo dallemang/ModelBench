@@ -12,12 +12,13 @@
  * The backend works out each node's style (inheritance and overrides); see ontology/ms.ttl.
  */
 
-import { apiGet } from './api.js';
+import { apiGet, apiPost } from './api.js';
 
 let cy = null;
 const seeds = new Set();     // node ids (URIs) added via openInExplorer
 const expanded = new Set();  // node ids whose outbound links are currently shown
 let busy = false;            // an expansion/layout is in progress
+const ignoredValues = new Set();  // style values left out because they aren't valid
 
 const LINK_LIMIT = 100;      // max links added per expansion, per direction
 const NODE_MIN_WIDTH = 70;
@@ -109,7 +110,10 @@ function displayData(label, style = {}) {
   STYLE_PROPERTIES.filter(name => name in style).forEach(name => {
     const value = name === 'shape' ? EQUAL_SIDED[style.shape] || style.shape : style[name];
     if (cy.style().parse(name, value)) valid[name] = value;
-    else console.warn(`Ignored ms:${name} "${style[name]}" on ${label}: not a valid value`);
+    else {
+      ignoredValues.add(`ms:${name} "${style[name]}"`);
+      console.warn(`Ignored ms:${name} "${style[name]}" on ${label}: not a valid value`);
+    }
   });
   if (valid['background-color'] && !valid.color) {
     valid.color = readableTextColor(valid['background-color']);
@@ -235,6 +239,41 @@ function addNode(uri, label, style, position, isSeed = false) {
   });
   if (isSeed) node.addClass('seed');
   return node;
+}
+
+/**
+ * Get every node's style again and apply it where the node is. No layout runs, and a
+ * node that changes size keeps its center.
+ * @returns {string[]} the style values that were left out because they aren't valid
+ */
+export async function refreshExplorerStyles() {
+  // Nodes that an expansion is about to add would come with the old styles
+  while (busy) await new Promise(resolve => setTimeout(resolve, 100));
+  if (!cy || cy.nodes().empty()) return [];
+
+  const { styles } = await apiPost('/node_styles', { uris: cy.nodes().map(n => n.id()) });
+  ignoredValues.clear();
+  cy.batch(() => cy.nodes().forEach(node => {
+    node.removeData(STYLE_PROPERTIES.map(styleField).join(' '));
+    node.data(displayData(node.data('label'), styles[node.id()]));
+  }));
+  return [...ignoredValues];
+}
+
+/**
+ * Say in the toolbar how the last change to a view file went.
+ * @param {{file, error}[]|null} errors - files that could not be used; null clears the message
+ * @param {string[]} ignored - style values that aren't valid
+ */
+export function showStyleStatus(errors, ignored = []) {
+  const el = document.getElementById('explorer-style-status');
+  if (!el) return;
+  const problems = (errors || []).map(e => `${e.file}: ${e.error} (its previous styles are kept)`);
+  if (ignored.length) problems.push(`Not a valid value, ignored: ${ignored.join(', ')}`);
+  el.classList.toggle('error', problems.length > 0);
+  el.textContent = !errors ? ''
+    : problems.length ? problems.join('\n')
+    : `Styles updated ${new Date().toLocaleTimeString()}`;
 }
 
 /**

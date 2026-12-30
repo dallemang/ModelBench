@@ -674,10 +674,11 @@ window.navigateBack = navigateBack;
 window.openInExplorer = openInExplorer;
 window.fitExplorer = fitExplorer;
 window.clearExplorer = clearExplorer;
-// "Details" button in the Explorer status bar: show the resource in the Class Hierarchy panel
+// Links in the Explorer's details panel: show the class or resource in the Class Hierarchy tab
 window.showExplorerNodeDetails = (uri) => {
   switchTab('hierarchy');
-  openResource(uri);
+  if (getClassData()[uri]) openClassFromDetails(uri);
+  else openResource(uri);
 };
 window.selectOntology = selectOntology;
 window.resetDiagramLayout = resetLayout;

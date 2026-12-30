@@ -8,13 +8,16 @@ import json
 import os
 import re
 import uuid
+from collections import Counter
 from urllib.parse import quote
 from rdflib import Graph, Dataset, Namespace, URIRef, Literal, BNode
-from rdflib.namespace import RDF, RDFS, OWL, SKOS
+from rdflib.namespace import RDF, RDFS, OWL, SKOS, XSD
 from rdflib.util import guess_format
 
 # Import hierarchy building functions
 from hierarchy import (
+    ClassExpressionReader,
+    LABEL_PREDICATES,
     build_class_hierarchy_from_dataset,
     build_import_hierarchy_from_dataset,
     build_skos_hierarchy_from_dataset,
@@ -1142,6 +1145,77 @@ def get_resource_description(resource_uri, value_limit=200, incoming_limit=50):
              "predicate_label": get_label_from_dataset(current_dataset, p)}
             for s, p in incoming_list[:incoming_limit]
         ],
+    }
+
+# Statements looked at to see which types a property is used with
+PROPERTY_USAGE_LIMIT = 20000
+
+def get_property_description(property_uri):
+    """Describe a property for the Explorer: its comments, domain and range.
+
+    Domain and range each have three parts, because many properties declare neither:
+      declared: rdfs:domain / rdfs:range, also of superproperties ("from" says which);
+      implied:  what restrictions on the property say (ClassExpressionReader.implied_ends);
+      used:     stated types of the resources it links in the data, with counts.
+    """
+    if current_dataset is None:
+        return {"error": "No dataset currently loaded"}
+
+    prop = URIRef(property_uri)
+    expressions = ClassExpressionReader(current_dataset)
+
+    comments = {}
+    for _, p, o, _ in current_dataset.quads((prop, None, None, None)):
+        if isinstance(o, Literal) and p not in LABEL_PREDICATES:
+            comments.setdefault(p, set()).add(o)
+    # Definitions and comments first, then the rest by name
+    first = [SKOS.definition, RDFS.comment]
+    ordered = sorted(comments, key=lambda p: (first.index(p) if p in first else len(first),
+                                              get_print_name(p).casefold(), str(p)))
+
+    superproperties, queue = [prop], [prop]
+    while queue:
+        for _, _, parent, _ in current_dataset.quads((queue.pop(0), RDFS.subPropertyOf, None, None)):
+            if isinstance(parent, URIRef) and parent not in superproperties:
+                superproperties.append(parent)
+                queue.append(parent)
+
+    def declared(predicate):
+        return [{"expression": expressions.describe(o),
+                 "from": None if p == prop else {"uri": str(p), "label": get_print_name(p)}}
+                for p in superproperties
+                for o in sorted({o for _, _, o, _ in current_dataset.quads((p, predicate, None, None))}, key=str)]
+
+    statements = set()
+    for s, _, o, _ in current_dataset.quads((None, prop, None, None)):
+        statements.add((s, o))
+        if len(statements) == PROPERTY_USAGE_LIMIT:
+            break
+
+    types_of = {}
+    def types(term):
+        if isinstance(term, Literal):
+            return {term.datatype or (RDF.langString if term.language else XSD.string)}
+        if term not in types_of:
+            types_of[term] = {t for _, _, t, _ in current_dataset.quads((term, RDF.type, None, None))
+                              if isinstance(t, URIRef) and t != OWL.NamedIndividual} or {None}
+        return types_of[term]
+
+    def used(end):
+        counts = Counter(t for statement in statements for t in types(statement[end]))
+        return [{"uri": str(t) if t else None, "label": get_print_name(t) if t else None, "count": n}
+                for t, n in sorted(counts.items(), key=lambda kv: (-kv[1], str(kv[0])))]
+
+    implied_domain, implied_range = expressions.implied_ends(prop)
+    return {
+        "uri": property_uri,
+        "label": get_print_name(prop),
+        "comments": [{"predicate": str(p), "predicate_label": get_print_name(p),
+                      "values": [_describe_term(o) for o in sorted(comments[p], key=str)]} for p in ordered],
+        "domain": {"declared": declared(RDFS.domain), "implied": implied_domain, "used": used(0)},
+        "range": {"declared": declared(RDFS.range), "implied": implied_range, "used": used(1)},
+        "usage": len(statements),
+        "usage_capped": len(statements) == PROPERTY_USAGE_LIMIT,
     }
 
 def get_print_name(resource):

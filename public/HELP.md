@@ -91,6 +91,18 @@ Class Diagram draws OWL restrictions as solid lines, like properties with a doma
 
 The **Restrictions** checkbox shows or hides all of this. To change how it starts, edit `SHOW_RESTRICTIONS_BY_DEFAULT` at the top of `js/cytoscape-renderer.js` and rebuild.
 
+## Details in the Explorer
+
+Click something in the Explorer, and the panel on the right describes it. The names in the panel link to the Class Hierarchy tab.
+
+- **A resource:** its types and its datatype properties. **Full details** opens its whole page.
+- **A link:** the property's QName, its comments and definitions, and its domain and range. Each domain or range says where it comes from:
+  - *declared*: stated with `rdfs:domain` or `rdfs:range`, on the property or on a superproperty;
+  - *restriction on ...*: implied by an OWL restriction. If issuers issue some security, "issuer" is an implied domain and "security" an implied range;
+  - *in the data*: the types of the resources the property actually links, with counts.
+
+Many properties declare neither, so the last two are often all there is.
+
 ## Styling the Explorer
 
 The Explorer can draw nodes differently depending on their class. You say how in RDF, with `ms:style` statements on classes:

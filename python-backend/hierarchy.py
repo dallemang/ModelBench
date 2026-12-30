@@ -639,6 +639,60 @@ class ClassExpressionReader:
         return result
 
 
+    def describe(self, node):
+        """Like read(), but also names datatypes, and never returns None."""
+        if isinstance(node, URIRef):
+            return {"type": "class", "uri": str(node), "label": self._label(node)}
+        expression = self.read(node)
+        return _merge_cardinalities([expression])[0] if expression else {"type": "unnamed"}
+
+    def _stated_on(self, node, seen):
+        """Named classes that have an anonymous class as a superclass or equivalent class,
+        directly or as part of a union or intersection."""
+        if node in seen:
+            return set()
+        seen.add(node)
+        found = set()
+        for predicate in (RDFS.subClassOf, OWL.equivalentClass, OWL.unionOf, OWL.intersectionOf,
+                          RDF.first, RDF.rest):
+            for s, _, _, _ in self.dataset.quads((None, predicate, node, None)):
+                if isinstance(s, BNode):
+                    found |= self._stated_on(s, seen)
+                elif predicate in (RDFS.subClassOf, OWL.equivalentClass):
+                    found.add(s)
+        return found
+
+    def implied_ends(self, prop):
+        """(domain, range) that restrictions on a property imply, as lists of
+        {"expression", "quantifier" or None, "on": class or None}.
+
+        A class that restricts the property is an implied domain, and the class the
+        restriction names is an implied range. A restriction on the inverse swaps them.
+        """
+        def restrictions(node):
+            return {r for r, _, _, _ in self.dataset.quads((None, OWL.onProperty, node, None))}
+
+        directed = [(r, False) for r in restrictions(prop)]
+        for inverse, _, _, _ in self.dataset.quads((None, OWL.inverseOf, prop, None)):
+            if isinstance(inverse, BNode):
+                directed += [(r, True) for r in restrictions(inverse)]
+
+        fillers = {}  # (class that states it or None, inverse?) -> restrictions
+        for restriction, inverse in directed:
+            for cls in self._stated_on(restriction, set()) or {None}:
+                fillers.setdefault((cls, inverse), []).append(self.read(restriction))
+
+        domain, range_ = [], []
+        for (cls, inverse), expressions in sorted(fillers.items(), key=lambda kv: (str(kv[0][0]), kv[0][1])):
+            near, far = (range_, domain) if inverse else (domain, range_)
+            if cls is not None:
+                near.append({"expression": self.describe(cls), "quantifier": None, "on": None})
+            for e in _merge_cardinalities([e for e in expressions if e]):
+                far.append({"expression": e["filler"], "quantifier": e["quantifier"],
+                            "on": self.describe(cls) if cls is not None else None})
+        return domain, range_
+
+
 def _merge_cardinalities(expressions):
     """Drop repeats, join min and max on the same property and class, and write cardinalities out."""
     result, bounds = [], {}

@@ -482,7 +482,7 @@ export async function loadClassInstancesPage(classUri, offset) {
  */
 const COPY_ICON = '<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="5" width="9" height="9" rx="1.5"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>';
 
-function copyButton(text) {
+export function copyButton(text) {
   const attr = String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   return `<button type="button" class="copy-qname" data-copy="${attr}" title="Copy ${attr}" aria-label="Copy ${attr}">${COPY_ICON}</button>`;
 }
@@ -521,7 +521,7 @@ document.addEventListener('click', async (event) => {
 /**
  * Quote a value for use as a JavaScript argument inside an HTML onclick attribute.
  */
-function jsArg(value) {
+export function jsArg(value) {
   return JSON.stringify(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
 }
 
@@ -908,7 +908,7 @@ function getAnnotationPriority(property) {
  * @param {string} text - Text to escape
  * @returns {string} HTML-escaped text
  */
-function escapeHtml(text) {
+export function escapeHtml(text) {
   const div = document.createElement('div');
   div.textContent = text;
   return div.innerHTML;
@@ -919,12 +919,15 @@ function escapeHtml(text) {
  * @param {string} uri - URI to convert
  * @returns {string} QName or original URI
  */
-function uriToQname(uri) {
+export function uriToQname(uri) {
+  // The longest matching namespace, since one namespace can start with another
+  let best = null;
   for (const [prefix, namespace] of Object.entries(namespaces)) {
-    if (uri.startsWith(namespace)) {
-      const localName = uri.substring(namespace.length);
-      return prefix ? `${prefix}:${localName}` : localName;
+    if (uri.startsWith(namespace) && (!best || namespace.length > best.namespace.length)) {
+      best = { prefix, namespace };
     }
   }
-  return uri; // Return full URI if no matching namespace
+  if (!best) return uri; // Return full URI if no matching namespace
+  const localName = uri.substring(best.namespace.length);
+  return best.prefix ? `${best.prefix}:${localName}` : localName;
 }

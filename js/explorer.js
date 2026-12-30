@@ -8,11 +8,14 @@
  * re-laid out with a force-directed (cose) layout computed off-screen, the clicked node is
  * kept where it was, and the other nodes glide straight to their new positions.
  *
+ * Clicking a node or link shows it in the details panel (explorer-panel.js).
+ *
  * Nodes can be styled by type: ms:style statements on classes, usually in a *.view.ttl file.
  * The backend works out each node's style (inheritance and overrides); see ontology/ms.ttl.
  */
 
 import { apiGet, apiPost } from './api.js';
+import { showResourceSummary, showPropertyDetails, clearExplorerDetails } from './explorer-panel.js';
 
 let cy = null;
 const seeds = new Set();     // node ids (URIs) added via openInExplorer
@@ -182,8 +185,13 @@ function explorerStyle() {
         'font-size': '13px',
         'text-wrap': 'wrap',
         'text-rotation': 'autorotate',
+        'text-events': 'yes',  // clicking the label is clicking the link
         'color': '#333333'
       }
+    },
+    {
+      selector: 'edge:selected',
+      style: { 'line-color': '#e8890c', 'target-arrow-color': '#e8890c', 'color': '#a35d00' }
     }
   ];
 }
@@ -202,7 +210,7 @@ function ensureCy() {
   });
 
   cy.on('dbltap', 'node', evt => toggleNode(evt.target));
-  cy.on('tap', 'node', evt => showSelection(evt.target));
+  cy.on('tap', 'node, edge', evt => showSelection(evt.target));
   cy.on('tap', evt => { if (evt.target === cy) showSelection(null); });
   return cy;
 }
@@ -218,19 +226,19 @@ function escapeHtml(text) {
   return div.innerHTML;
 }
 
-function jsArg(value) {
-  return JSON.stringify(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-}
-
-function showSelection(node) {
-  if (!node) {
-    setStatus('');
-    return;
+/**
+ * Show the clicked node or link in the details panel; null empties it.
+ */
+function showSelection(ele) {
+  setStatus('');
+  if (!ele) {
+    clearExplorerDetails();
+  } else if (ele.isNode()) {
+    showResourceSummary(ele.id(), ele.data('label'));
+  } else {
+    showPropertyDetails(ele.data('predicate'), ele.data('label'),
+                        ele.source().data('label'), ele.target().data('label'));
   }
-  const uri = node.id();
-  setStatus(`<strong>${escapeHtml(node.data('label'))}</strong>
-    <span style="color:#666; margin-left:6px; word-break:break-all;">${escapeHtml(uri)}</span>
-    <button style="margin-left:8px;" onclick="showExplorerNodeDetails(${jsArg(uri)})">Details</button>`);
 }
 
 function addNode(uri, label, style, position, isSeed = false) {
@@ -293,7 +301,7 @@ export async function openInExplorer(uri) {
       seeds.add(uri);
       existing.addClass('seed');
     }
-    cy.nodes().unselect();
+    cy.elements().unselect();
     existing.select();
     showSelection(existing);
     cy.animate({ center: { eles: existing } }, { duration: 300 });
@@ -320,7 +328,7 @@ export async function openInExplorer(uri) {
   const node = addNode(uri, label, style, position, true);
   seeds.add(uri);
 
-  cy.nodes().unselect();
+  cy.elements().unselect();
   node.select();
   showSelection(node);
   if (cy.nodes().length === 1) {
@@ -507,7 +515,7 @@ export function clearExplorer() {
   expanded.clear();
   busy = false;
   if (cy) cy.elements().remove();
-  setStatus('');
+  showSelection(null);
 }
 
 /**

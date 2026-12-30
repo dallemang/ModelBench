@@ -38,6 +38,7 @@ from main import (
     get_class_instances,
     get_resource_description,
     get_resource_links,
+    get_property_description,
     get_node_styles,
     update_view_file,
     build_ontology_context_for_ai,
@@ -253,6 +254,14 @@ def class_instances_endpoint(uri: str, offset: int = 0, limit: int = 25):
 def resource_endpoint(uri: str):
     """Describe one resource: types, outgoing statements, and incoming links"""
     result = get_resource_description(uri)
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
+
+@app.get("/property")
+def property_endpoint(uri: str):
+    """Describe a property: comments, and its declared, implied and used domain and range"""
+    result = get_property_description(uri)
     if "error" in result:
         raise HTTPException(status_code=400, detail=result["error"])
     return result

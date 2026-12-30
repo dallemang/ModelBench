@@ -104,6 +104,24 @@ export function showPropertyDetails(uri, label, subjectLabel, objectLabel) {
     ${data.usage_capped ? `<p class="explorer-details-note">Counts cover the first ${data.usage.toLocaleString()} uses.</p>` : ''}`);
 }
 
+/** Show what a placeholder node stands for, given its data in the graph and its resource's label. */
+export function showPlaceholderDetails({ label, direction, predicate, predicate_label, type, typeLabel, items }, ownerLabel) {
+  request++;
+  const property = `<strong>${termLink(predicate, predicate_label)}</strong>`;
+  const LIMIT = 100;
+  render(`
+    <div class="explorer-details-kind">Placeholder</div>
+    <h3>${escapeHtml(label)}</h3>
+    <div class="explorer-details-row explorer-details-statement">${direction === 'out'
+      ? `${escapeHtml(ownerLabel)} ${property} these`
+      : `These ${property} ${escapeHtml(ownerLabel)}`}</div>
+    <p class="explorer-details-note">Double-click it to show them all, or two-finger click (right-click) it to pick one.</p>
+    ${section('Type', [type ? termLink(type, typeLabel) : '<em>no type in the loaded data</em>'])}
+    ${section('Items', items.slice(0, LIMIT).map(item => termLink(item.uri, item.label)))}
+    ${items.length > LIMIT ? `<p class="explorer-details-note">and ${(items.length - LIMIT).toLocaleString()} more</p>` : ''}`);
+  document.getElementById('explorer-details').scrollTop = 0;
+}
+
 /** Show a resource's types and datatype properties. */
 export function showResourceSummary(uri, label) {
   const top = heading(uri, label, 'Resource');

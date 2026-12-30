@@ -88,6 +88,7 @@ Resolution order for each `owl:imports`: (0) URI map, (1) file relative to the i
 - `public/` - Static assets copied into the build, including `HELP.md` (the in-app user guide)
 - `python-backend/server.py` - FastAPI endpoints; `main.py` - RDF loading/query logic; `hierarchy.py`; `ai_*.py` - AI providers/config
 - `js/explorer-panel.js` - Explorer details panel: `/resource` for a clicked node, `/property` (`get_property_description` in `main.py`) for a clicked link
+- `js/explorer-menu.js` - Pop-up menu on Explorer nodes; `js/explorer.js` fills it from `/link_properties` and expands one property from `/link_values`, using placeholder nodes for several values of a type
 - `ontology/ms.ttl` - Vocabulary for styling Explorer nodes by class (`ms:style`); resolved by `get_node_styles` in `main.py`, drawn by `js/explorer.js`
 - `examples/` - CDMC and FIBO 2025Q4 ontology suites
 - `wish.md` - Known gaps not yet fixed

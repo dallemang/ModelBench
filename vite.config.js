@@ -18,6 +18,8 @@ export default defineConfig(async () => ({
       '/resource': 'http://localhost:8000',
       '/resource_links': 'http://localhost:8000',
       '/property': 'http://localhost:8000',
+      '/link_properties': 'http://localhost:8000',
+      '/link_values': 'http://localhost:8000',
       '/view_file': 'http://localhost:8000',
       '/node_styles': 'http://localhost:8000',
       '/dump': 'http://localhost:8000',

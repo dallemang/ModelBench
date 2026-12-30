@@ -8,7 +8,7 @@ import json
 import os
 import re
 import uuid
-from typing import Optional, List
+from typing import Literal as OneOf, Optional, List
 import tempfile
 import shutil
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form
@@ -38,6 +38,8 @@ from main import (
     get_class_instances,
     get_resource_description,
     get_resource_links,
+    get_link_properties,
+    get_link_values,
     get_property_description,
     get_node_styles,
     update_view_file,
@@ -90,6 +92,7 @@ class ViewFileRequest(BaseModel):
 
 class NodeStylesRequest(BaseModel):
     uris: List[str]
+    classes: List[str] = []
 
 class AddTripleRequest(BaseModel):
     subject: str
@@ -274,6 +277,22 @@ def resource_links_endpoint(uri: str, limit: int = 100):
         raise HTTPException(status_code=400, detail=result["error"])
     return result
 
+@app.get("/link_properties")
+def link_properties_endpoint(uri: str):
+    """The properties that link a resource to others, with counts, for the Explorer's menu"""
+    result = get_link_properties(uri)
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
+
+@app.get("/link_values")
+def link_values_endpoint(uri: str, predicate: str, direction: OneOf["out", "in"] = "out"):
+    """The resources that one property links a resource to, grouped by type"""
+    result = get_link_values(uri, predicate, direction)
+    if "error" in result:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
+
 @app.post("/view_file")
 def view_file_endpoint(request: ViewFileRequest):
     """Replace one view file's triples after it was edited, added or deleted"""
@@ -284,10 +303,11 @@ def view_file_endpoint(request: ViewFileRequest):
 
 @app.post("/node_styles")
 def node_styles_endpoint(request: NodeStylesRequest):
-    """Explorer styles for resources, from their classes"""
+    """Explorer styles for resources, from their classes, and for the instances of classes"""
     if main.current_dataset is None:
         raise HTTPException(status_code=400, detail="No dataset currently loaded")
-    return {"styles": get_node_styles([URIRef(uri) for uri in request.uris])}
+    return {"styles": get_node_styles([URIRef(uri) for uri in request.uris]),
+            "class_styles": get_node_styles([URIRef(uri) for uri in request.classes], of_classes=True)}
 
 @app.get("/hierarchy")
 def get_current_hierarchy():

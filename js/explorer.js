@@ -8,6 +8,11 @@
  * re-laid out with a force-directed (cose) layout computed off-screen, the clicked node is
  * kept where it was, and the other nodes glide straight to their new positions.
  *
+ * Right-clicking a node (a two-finger click on a trackpad) opens a menu of its properties,
+ * to expand one at a time. Where a property has several values, they are first shown as a
+ * placeholder node per type, such as "Listing (2)": double-clicking it shows them all, and
+ * its own menu shows them one by one.
+ *
  * Clicking a node or link shows it in the details panel (explorer-panel.js).
  *
  * Nodes can be styled by type: ms:style statements on classes, usually in a *.view.ttl file.
@@ -15,7 +20,8 @@
  */
 
 import { apiGet, apiPost } from './api.js';
-import { showResourceSummary, showPropertyDetails, clearExplorerDetails } from './explorer-panel.js';
+import { showResourceSummary, showPropertyDetails, showPlaceholderDetails, clearExplorerDetails } from './explorer-panel.js';
+import { openMenu, closeMenu } from './explorer-menu.js';
 
 let cy = null;
 const seeds = new Set();     // node ids (URIs) added via openInExplorer
@@ -217,6 +223,11 @@ function explorerStyle() {
       selector: `node[${styleField(name)}]`,
       style: { [name]: `data(${styleField(name)})` }
     })),
+    // A second outline behind a placeholder makes it look like a stack
+    {
+      selector: 'node.placeholder',
+      style: { 'ghost': 'yes', 'ghost-offset-x': 7, 'ghost-offset-y': 7, 'ghost-opacity': 0.55 }
+    },
     // Selection is a ring outside the border, so the node's own border still shows
     {
       selector: 'node:selected',
@@ -267,6 +278,7 @@ function ensureCy() {
   });
 
   cy.on('dbltap', 'node', evt => toggleNode(evt.target));
+  cy.on('cxttap', 'node', evt => openNodeMenu(evt.target, evt.renderedPosition));
   cy.on('tap', 'node, edge', evt => showSelection(evt.target));
   cy.on('tap', evt => { if (evt.target === cy) showSelection(null); });
   return cy;
@@ -290,6 +302,8 @@ function showSelection(ele) {
   setStatus('');
   if (!ele) {
     clearExplorerDetails();
+  } else if (ele.hasClass('placeholder')) {
+    showPlaceholderDetails(ele.data(), ele.neighborhood('node').data('label'));
   } else if (ele.isNode()) {
     showResourceSummary(ele.id(), ele.data('label'));
   } else {
@@ -308,6 +322,11 @@ function addNode(uri, label, style, position, isSeed = false) {
   return node;
 }
 
+function restyle(node, style) {
+  node.removeData(STYLE_PROPERTIES.map(styleField).join(' '));
+  node.data(displayData(node.data('label'), style));
+}
+
 /**
  * Get every node's style again and apply it where the node is. No layout runs, and a
  * node that changes size keeps its center.
@@ -318,11 +337,16 @@ export async function refreshExplorerStyles() {
   while (busy) await new Promise(resolve => setTimeout(resolve, 100));
   if (!cy || cy.nodes().empty()) return [];
 
-  const { styles } = await apiPost('/node_styles', { uris: cy.nodes().map(n => n.id()) });
+  const isPlaceholder = node => node.hasClass('placeholder');
+  const { styles, class_styles } = await apiPost('/node_styles', {
+    uris: cy.nodes().filter(n => !isPlaceholder(n)).map(n => n.id()),
+    classes: cy.nodes('.placeholder').map(n => n.data('type')).filter(Boolean)
+  });
   ignoredValues.clear();
   cy.batch(() => cy.nodes().forEach(node => {
-    node.removeData(STYLE_PROPERTIES.map(styleField).join(' '));
-    node.data(displayData(node.data('label'), styles[node.id()]));
+    const style = isPlaceholder(node) ? class_styles[node.data('type')] : styles[node.id()];
+    if (isPlaceholder(node)) node.data('classStyle', style);
+    restyle(node, style);
   }));
   return [...ignoredValues];
 }
@@ -398,7 +422,9 @@ export async function openInExplorer(uri) {
 
 async function toggleNode(node) {
   if (busy) return;
-  if (expanded.has(node.id())) {
+  if (node.hasClass('placeholder')) {
+    await showItems(node, node.data('items').slice(0, LINK_LIMIT));
+  } else if (expanded.has(node.id())) {
     collapseNode(node);
   } else {
     await expandNode(node);
@@ -426,40 +452,7 @@ async function expandNode(node) {
     return;
   }
 
-  // The resource at the far end of each link, with its print name
-  const others = data.links.map(l => l.direction === 'out'
-    ? { uri: l.object, label: l.object_label }
-    : { uri: l.subject, label: l.subject_label });
-
-  // New neighbours start on a circle around the clicked node, so the layout opens outwards from it
-  const center = node.position();
-  const newUris = [...new Set(others.map(o => o.uri))].filter(u => cy.getElementById(u).empty());
-  const radius = 120 + newUris.length * 6;
-
-  cy.batch(() => {
-    data.links.forEach((link, idx) => {
-      const other = others[idx];
-      if (cy.getElementById(other.uri).empty()) {
-        const angle = (2 * Math.PI * newUris.indexOf(other.uri)) / newUris.length;
-        addNode(other.uri, other.label, data.styles[other.uri], {
-          x: center.x + radius * Math.cos(angle),
-          y: center.y + radius * Math.sin(angle)
-        });
-      }
-      // One edge per triple, whichever end it was expanded from; remember who added it
-      const edgeId = `${link.subject}\u0000${link.predicate}\u0000${link.object}`;
-      const edge = cy.getElementById(edgeId);
-      if (edge.empty()) {
-        cy.add({
-          group: 'edges',
-          data: { id: edgeId, source: link.subject, target: link.object,
-                  label: link.predicate_label, predicate: link.predicate, owners: [uri] }
-        });
-      } else if (!edge.data('owners').includes(uri)) {
-        edge.data('owners', [...edge.data('owners'), uri]);
-      }
-    });
-  });
+  addLinks(uri, data.links, data.styles, node.position());
 
   const notes = [];
   const shownOut = data.links.filter(l => l.direction === 'out').length;
@@ -472,6 +465,218 @@ async function expandNode(node) {
 
   await relayout(node);
   busy = false;
+}
+
+/**
+ * Add links to the graph, with the resources at their far ends.
+ * @param {string} uri - the resource being expanded; collapsing it removes the links again
+ * @param {Object[]} links - as /resource_links returns them
+ * @param {Object} styles - style by resource URI
+ * @param {{x, y}} center - new nodes start on a circle around this point, so the layout opens outwards from it
+ */
+function addLinks(uri, links, styles, center) {
+  // The resource at the far end of each link, with its print name
+  const others = links.map(l => l.direction === 'out'
+    ? { uri: l.object, label: l.object_label }
+    : { uri: l.subject, label: l.subject_label });
+  center = { ...center };
+  const newUris = [...new Set(others.map(o => o.uri))].filter(u => cy.getElementById(u).empty());
+  const radius = 120 + newUris.length * 6;
+
+  cy.batch(() => {
+    links.forEach((link, idx) => {
+      const other = others[idx];
+      if (cy.getElementById(other.uri).empty()) {
+        const angle = (2 * Math.PI * newUris.indexOf(other.uri)) / newUris.length;
+        addNode(other.uri, other.label, styles[other.uri], {
+          x: center.x + radius * Math.cos(angle),
+          y: center.y + radius * Math.sin(angle)
+        });
+      }
+      // One edge per triple, whichever end it was expanded from; remember who added it
+      const edgeId = linkId(link);
+      const edge = cy.getElementById(edgeId);
+      if (edge.empty()) {
+        cy.add({
+          group: 'edges',
+          data: { id: edgeId, source: link.subject, target: link.object,
+                  label: link.predicate_label, predicate: link.predicate, owners: [uri] }
+        });
+      } else if (!edge.data('owners').includes(uri)) {
+        edge.data('owners', [...edge.data('owners'), uri]);
+      }
+    });
+    updatePlaceholders();
+  });
+}
+
+const linkId = link => `${link.subject}\u0000${link.predicate}\u0000${link.object}`;
+
+/** The link between a resource and one value of a property, in the form /resource_links has. */
+function linkTo(uri, { direction, predicate, predicate_label }, item) {
+  const [subject, object] = direction === 'out' ? [{ uri }, item] : [item, { uri }];
+  return {
+    direction, predicate, predicate_label,
+    subject: subject.uri, subject_label: subject.label, object: object.uri, object_label: object.label
+  };
+}
+
+/**
+ * Take the items whose links are now in the graph out of the placeholders. The links then
+ * belong to the placeholder's resource too, as if they had been opened from it.
+ */
+function updatePlaceholders() {
+  cy.nodes('.placeholder').forEach(placeholder => {
+    const { owner, items, typeLabel, classStyle } = placeholder.data();
+    const left = items.filter(item => {
+      const edge = cy.getElementById(linkId(linkTo(owner, placeholder.data(), item)));
+      if (edge.nonempty() && !edge.data('owners').includes(owner)) {
+        edge.data('owners', [...edge.data('owners'), owner]);
+      }
+      return edge.empty();
+    });
+    if (left.length === 0) {
+      placeholder.remove();
+    } else if (left.length < items.length) {
+      placeholder.data({ items: left, label: placeholderLabel(typeLabel, left) });
+      restyle(placeholder, classStyle);
+    }
+  });
+}
+
+const placeholderLabel = (typeLabel, items) => `${typeLabel} (${items.length.toLocaleString()})`;
+
+/**
+ * The menu of a node: a resource's properties, or a placeholder's items.
+ */
+async function openNodeMenu(node, renderedPosition) {
+  if (busy) return;
+  const box = cy.container().getBoundingClientRect();
+  const at = { x: box.left + renderedPosition.x, y: box.top + renderedPosition.y };
+  cy.elements().unselect();
+  node.select();
+  showSelection(node);
+
+  if (node.hasClass('placeholder')) {
+    openMenu(at, node.data('label'), node.data('items').map(item =>
+      ({ label: item.label, detail: item.uri, action: () => showItems(node, [item]) })));
+    return;
+  }
+
+  const uri = node.id();
+  let properties;
+  try {
+    ({ properties } = await apiGet(`/link_properties?uri=${encodeURIComponent(uri)}`));
+  } catch (error) {
+    setStatus(`<span style="color:#dc3545;">Could not list the properties: ${escapeHtml(String(error.message || error))}</span>`);
+    return;
+  }
+  if (busy || !node.inside() || !node.selected()) return;  // something else was done meanwhile
+
+  const entries = ['out', 'in'].flatMap(direction => properties
+    .filter(property => property.direction === direction)
+    .map((property, i) => {
+      const onScreen = node.connectedEdges().filter(edge => edge.data('predicate') === property.predicate
+        && edge.data(direction === 'out' ? 'source' : 'target') === uri);
+      // A placeholder stands for all of its items
+      const shown = onScreen.reduce((sum, edge) => sum + (edge.connectedNodes('.placeholder').data('items')?.length || 1), 0);
+      const all = shown >= property.count;
+      return {
+        label: `${all ? '✓ ' : ''}${property.predicate_label} (${property.count.toLocaleString()})`,
+        detail: all ? 'Already shown' : property.predicate,
+        disabled: all,
+        ...(i === 0 && { section: direction === 'out' ? 'Outgoing' : 'Incoming' }),
+        action: () => expandProperty(node, property)
+      };
+    }));
+  if (node.connectedEdges().some(edge => edge.data('owners').includes(uri))) {
+    entries.push({ label: 'Collapse', section: '', action: () => { if (!busy) collapseNode(node); } });
+  }
+  if (entries.length === 0) {
+    setStatus(`<strong>${escapeHtml(node.data('label'))}</strong> has no links to other resources.`);
+    return;
+  }
+  openMenu(at, node.data('label'), entries);
+}
+
+/**
+ * Show the values of one property of a node. Values already in the graph are just linked.
+ * For the rest, a type with one value gets that value; a type with more gets a placeholder.
+ */
+async function expandProperty(node, property) {
+  if (busy) return;
+  busy = true;
+  const uri = node.id();
+  const { predicate, predicate_label, direction } = property;
+  try {
+    const { groups } = await apiGet(`/link_values?uri=${encodeURIComponent(uri)}`
+      + `&predicate=${encodeURIComponent(predicate)}&direction=${direction}`);
+    const direct = [];
+    const placeholders = [];
+    groups.forEach(({ type, type_label, items }) => {
+      const rest = items.filter(item => cy.getElementById(item.uri).empty());
+      direct.push(...items.filter(item => !rest.includes(item)));
+      if (rest.length === 1) direct.push(rest[0]);
+      else if (rest.length > 1) placeholders.push({ type, typeLabel: type_label || 'no type', items: rest });
+    });
+    const { styles, class_styles } = await apiPost('/node_styles', {
+      uris: direct.map(item => item.uri), classes: placeholders.map(p => p.type).filter(Boolean)
+    });
+    if (!node.inside()) return;  // cleared meanwhile
+
+    const { x, y } = node.position();
+    cy.batch(() => {
+      placeholders.forEach(({ type, typeLabel, items }, i) => {
+        const id = ['placeholder', uri, direction, predicate, type].join('\u0000');
+        if (cy.getElementById(id).nonempty()) return;
+        const angle = Math.PI / 2 + (2 * Math.PI * i) / placeholders.length;
+        const classStyle = class_styles[type];
+        addNode(id, placeholderLabel(typeLabel, items), classStyle, { x: x + 120 * Math.cos(angle), y: y + 120 * Math.sin(angle) })
+          .addClass('placeholder')
+          .data({ owner: uri, direction, predicate, predicate_label, type, typeLabel, items, classStyle });
+        const [source, target] = direction === 'out' ? [uri, id] : [id, uri];
+        cy.add({
+          group: 'edges',
+          data: { id: linkId({ subject: source, predicate, object: target }), source, target,
+                  label: predicate_label, predicate, owners: [uri] }
+        });
+      });
+    });
+    addLinks(uri, direct.map(item => linkTo(uri, property, item)), styles, node.position());
+    await relayout(node);
+  } catch (error) {
+    setStatus(`<span style="color:#dc3545;">Could not expand: ${escapeHtml(String(error.message || error))}</span>`);
+  } finally {
+    busy = false;
+  }
+}
+
+/**
+ * Take items out of a placeholder and show them as nodes of their own.
+ */
+async function showItems(placeholder, items) {
+  if (busy) return;
+  busy = true;
+  try {
+    const { styles } = await apiPost('/node_styles', { uris: items.map(item => item.uri) });
+    if (!placeholder.inside()) return;  // cleared meanwhile
+
+    const owner = cy.getElementById(placeholder.data('owner'));
+    addLinks(owner.id(), items.map(item => linkTo(owner.id(), placeholder.data(), item)), styles, placeholder.position());
+
+    const selected = placeholder.inside() ? placeholder : owner;
+    cy.elements().unselect();
+    selected.select();
+    showSelection(selected);
+    if (placeholder.inside() && items.length > 1) {
+      setStatus(`Added ${items.length} items. Double-click <strong>${escapeHtml(placeholder.data('label'))}</strong> again for more.`);
+    }
+    await relayout(owner);
+  } catch (error) {
+    setStatus(`<span style="color:#dc3545;">Could not expand: ${escapeHtml(String(error.message || error))}</span>`);
+  } finally {
+    busy = false;
+  }
 }
 
 function collapseNode(node) {
@@ -571,6 +776,7 @@ export function clearExplorer() {
   seeds.clear();
   expanded.clear();
   busy = false;
+  closeMenu();
   if (cy) cy.elements().remove();
   showSelection(null);
 }

@@ -91,6 +91,14 @@ Class Diagram draws OWL restrictions as solid lines, like properties with a doma
 
 The **Restrictions** checkbox shows or hides all of this. To change how it starts, edit `SHOW_RESTRICTIONS_BY_DEFAULT` at the top of `js/cytoscape-renderer.js` and rebuild.
 
+## Expanding links in the Explorer
+
+Double-click a resource to show all its links to other resources, in both directions, and again to collapse them.
+
+To show just one property, two-finger click the resource (right-click with a mouse) and pick from the menu, which lists its properties, outgoing and incoming, and how many resources each links to. A ✓ marks properties that are already shown. **Collapse** removes what you expanded from the resource.
+
+When a property has several values of the same type, a **placeholder** stands for them, such as "Listing (2)". It has the style of that class and looks like a stack. Double-click it to show all its items (100 at a time), or two-finger click it to take out one. Values that are already in the diagram are linked straight away.
+
 ## Details in the Explorer
 
 Click something in the Explorer, and the panel on the right describes it. The names in the panel link to the Class Hierarchy tab.

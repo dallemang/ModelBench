@@ -1248,8 +1248,9 @@ def get_superclasses(cls):
                 queue.append(parent)
     return found
 
-def get_node_styles(resources):
+def get_node_styles(resources, of_classes=False):
     """Explorer styles for resources, from their types: {uri: {css_name: value}}.
+    With of_classes, `resources` are classes, and each gets the style its instances have.
 
     Each property is resolved separately. It comes from the resource's types or any of
     their superclasses, and a subclass overrides its superclasses. If classes that
@@ -1271,8 +1272,8 @@ def get_node_styles(resources):
 
     styles = {}
     for resource in resources:
-        types = {t for _, _, t, _ in current_dataset.quads((resource, RDF.type, None, None))
-                 if isinstance(t, URIRef)}
+        types = {resource} if of_classes else {
+            t for _, _, t, _ in current_dataset.quads((resource, RDF.type, None, None)) if isinstance(t, URIRef)}
         styled = [c for c in types.union(*(above(t) for t in types)) if c in declared]
         style = {}
         for name in {name for c in styled for name in declared[c]}:
@@ -1283,12 +1284,64 @@ def get_node_styles(resources):
             styles[str(resource)] = style
     return styles
 
+def _links_of(res):
+    """The links the Explorer shows for a resource: outbound {(p, target)}, inbound {(source, p)}.
+
+    Leaves out rdf:type (so expanding a class doesn't pull in all its instances), ms:style
+    (it is about display, not the data), and literal and blank-node ends.
+    """
+    outbound = {(p, o) for _, p, o, _ in current_dataset.quads((res, None, None, None))
+                if p not in (RDF.type, MS.style) and isinstance(o, URIRef)}
+    inbound = {(s, p) for s, p, _, _ in current_dataset.quads((None, None, res, None))
+               if p not in (RDF.type, MS.style) and isinstance(s, URIRef)}
+    return outbound, inbound
+
+def get_link_properties(resource_uri):
+    """The properties that link a resource to others, for the Explorer's menu.
+
+    Each has a direction ("out" or "in") and the number of resources at the far end.
+    """
+    if current_dataset is None:
+        return {"error": "No dataset currently loaded"}
+    outbound, inbound = _links_of(URIRef(resource_uri))
+    counts = Counter([("out", p) for p, _ in outbound] + [("in", p) for _, p in inbound])
+    properties = [{"direction": direction, "predicate": str(p), "predicate_label": get_print_name(p), "count": n}
+                  for (direction, p), n in counts.items()]
+    return {"properties": sorted(properties, key=lambda x: (x["predicate_label"].casefold(), x["predicate"]))}
+
+def get_link_values(resource_uri, predicate, direction="out"):
+    """The resources one property links a resource to (or from, for "in"), grouped by type.
+
+    A resource with several types goes under the most specific; if that leaves more than
+    one, under the first class IRI in alphabetical order. The type is None if it has none.
+    """
+    if current_dataset is None:
+        return {"error": "No dataset currently loaded"}
+    outbound, inbound = _links_of(URIRef(resource_uri))
+    prop = URIRef(predicate)
+    values = {s for s, p in inbound if p == prop} if direction == "in" else {o for p, o in outbound if p == prop}
+
+    superclasses = {}
+    groups = {}
+    for value in values:
+        types = {t for _, _, t, _ in current_dataset.quads((value, RDF.type, None, None))
+                 if isinstance(t, URIRef) and t not in (OWL.NamedIndividual, OWL.Thing)}
+        for t in types - superclasses.keys():
+            superclasses[t] = get_superclasses(t)
+        specific = [t for t in types
+                    if not any(t in superclasses[other] and other not in superclasses[t] for other in types)]
+        groups.setdefault(min(specific, default=None), []).append({"uri": str(value), "label": get_print_name(value)})
+
+    result = [{"type": str(t) if t else None, "type_label": get_print_name(t) if t else None,
+               "items": sorted(items, key=lambda i: (i["label"].casefold(), i["uri"]))}
+              for t, items in groups.items()]
+    return {"groups": sorted(result, key=lambda g: (g["type_label"] is None, (g["type_label"] or "").casefold(), g["type"] or ""))}
+
 def get_resource_links(resource_uri, limit=100):
     """Links between a resource and other named resources, in both directions, for the Explorer.
 
     Outbound links are triples (resource, p, target); inbound links are (source, p, resource).
-    rdf:type is excluded both ways (so expanding a class doesn't pull in all its instances),
-    as are ms:style (it is about display, not the data) and literal and blank-node ends. Each direction is capped at `limit`; totals are reported.
+    _links_of says what is left out. Each direction is capped at `limit`; totals are reported.
     Every link is returned as a full triple (subject/predicate/object) with print names.
     `styles` has the display style of the resource and of every resource it is linked to.
     """
@@ -1298,14 +1351,7 @@ def get_resource_links(resource_uri, limit=100):
         return {"error": "No dataset currently loaded"}
 
     res = URIRef(resource_uri)
-    outbound = set()
-    for _, p, o, _ in current_dataset.quads((res, None, None, None)):
-        if p not in (RDF.type, MS.style) and isinstance(o, URIRef):
-            outbound.add((p, o))
-    inbound = set()
-    for s, p, _, _ in current_dataset.quads((None, None, res, None)):
-        if p not in (RDF.type, MS.style) and isinstance(s, URIRef):
-            inbound.add((s, p))
+    outbound, inbound = _links_of(res)
 
     names = {}
     def name(term):

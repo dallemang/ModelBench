@@ -1284,16 +1284,125 @@ def get_node_styles(resources, of_classes=False):
             styles[str(resource)] = style
     return styles
 
+LAYOUT_RELATIONS = {"above": "above", "below": "below", "left-of": "left of", "right-of": "right of"}
+LAYOUT_VALUES = {
+    "direction": ("up", "down", "left", "right"),
+    "align": ("row", "column"),
+    "side": ("top", "bottom", "left", "right"),
+}
+
+def get_layout_rules(nodes):
+    """The layout rules (ms:layout, see ontology/ms.ttl) as they apply to the Explorer's nodes.
+
+    `nodes` is {node id: class of a placeholder's items, or None if the id is a resource URI}.
+    Each rule has a kind, a text that describes it, and the ids of the nodes it is about.
+    `invalid` lists the statements that could not be used.
+    """
+    superclasses = {}
+    types_of = {}
+    for node, placeholder_type in nodes.items():
+        types = {URIRef(placeholder_type)} if placeholder_type else {
+            t for _, _, t, _ in current_dataset.quads((URIRef(node), RDF.type, None, None)) if isinstance(t, URIRef)}
+        for t in types - superclasses.keys():
+            superclasses[t] = get_superclasses(t)
+        types_of[node] = types.union(*(superclasses[t] for t in types))
+
+    def members(term):
+        """The nodes a term stands for: the resource itself, or the instances of a class."""
+        return sorted(n for n in nodes if n == str(term) or term in types_of[n])
+
+    def in_order(ids, prop):
+        """Nodes grouped by their (first) value of a property, in the order of the values."""
+        values = {}
+        for node in ids:
+            found = [o for _, _, o, _ in current_dataset.quads((URIRef(node), prop, None, None)) if isinstance(o, Literal)]
+            if found and not nodes[node]:
+                values[node] = min(found, key=str)
+        try:
+            ranked = sorted(values.items(), key=lambda kv: kv[1].toPython())
+        except TypeError:  # values of different types
+            ranked = sorted(values.items(), key=lambda kv: str(kv[1]))
+        groups = []
+        for node, value in ranked:
+            if not groups or groups[-1][0] != value:
+                groups.append((value, []))
+            groups[-1][1].append(node)
+        return [ids for _, ids in groups]
+
+    rules = []
+    invalid = []
+    for subject, _, layout, _ in current_dataset.quads((None, MS.layout, None, None)):
+        name = get_print_name(subject)
+        given = {}
+        for _, p, value, _ in current_dataset.quads((layout, None, None, None)):
+            if p.startswith(MS):
+                given.setdefault(str(p)[len(MS):], []).append(value)
+
+        def one(key):
+            """The value of a key that takes one of a few words."""
+            value = str(min(given[key], key=str))
+            if value in LAYOUT_VALUES[key]:
+                return value
+            invalid.append(f'ms:{key} "{value}" on {name}')
+
+        def true(key):
+            return any(str(v) in ("true", "1") for v in given.get(key, []))
+
+        try:
+            priority = float(min(given.get("priority", [0]), key=str))
+        except ValueError:
+            priority = 0
+            invalid.append(f'ms:priority on {name}')
+        directly = "directly " if true("adjacent") else ""
+
+        def add(kind, text, **rule):
+            rules.append({"kind": kind, "text": text, "priority": priority, **rule})
+
+        for key, words in LAYOUT_RELATIONS.items():
+            for other in given.get(key, []):
+                add("relation", f"{name} {directly}{words} {get_print_name(other)}", direction=key.split("-")[0],
+                    adjacent=bool(directly), nodes=members(subject), others=members(other),
+                    # Two single resources need no link between them
+                    linked_only=str(subject) not in nodes or str(other) not in nodes)
+        if "order-by" in given:
+            direction = one("direction") if "direction" in given else "right"
+            for prop in given["order-by"]:
+                if direction:
+                    add("order", f"{name} by {get_print_name(prop)}, going {direction}", direction=direction,
+                        groups=in_order(members(subject), prop))
+        elif "direction" in given and one("direction"):
+            predicates = {subject}
+            queue = [subject]
+            while queue:
+                for p, _, _, _ in current_dataset.quads((None, RDFS.subPropertyOf, queue.pop(), None)):
+                    if p not in predicates:
+                        predicates.add(p)
+                        queue.append(p)
+            add("link", f"{name} pointing {directly}{one('direction')}", direction=one("direction"),
+                adjacent=bool(directly), predicates=sorted(map(str, predicates)))
+        if "align" in given and one("align"):
+            add("align", f"{name} in a {one('align')}", direction=one("align"), nodes=members(subject))
+        if "side" in given and one("side"):
+            add("side", f"{name} at the {one('side')}", direction=one("side"), nodes=members(subject))
+        if true("pinned"):
+            add("pin", f"{name} pinned", nodes=[n for n in nodes if n == str(subject)])
+
+        known = {*LAYOUT_RELATIONS, *LAYOUT_VALUES, "order-by", "adjacent", "pinned", "priority"}
+        invalid += [f"ms:{key} on {name}" for key in given if key not in known]
+
+    return {"rules": sorted(rules, key=lambda r: (-r["priority"], r["text"])), "invalid": sorted(set(invalid))}
+
 def _links_of(res):
     """The links the Explorer shows for a resource: outbound {(p, target)}, inbound {(source, p)}.
 
     Leaves out rdf:type (so expanding a class doesn't pull in all its instances), ms:style
-    (it is about display, not the data), and literal and blank-node ends.
+    and ms:layout (they are about display, not the data), and literal and blank-node ends.
     """
+    left_out = (RDF.type, MS.style, MS.layout)
     outbound = {(p, o) for _, p, o, _ in current_dataset.quads((res, None, None, None))
-                if p not in (RDF.type, MS.style) and isinstance(o, URIRef)}
+                if p not in left_out and isinstance(o, URIRef)}
     inbound = {(s, p) for s, p, _, _ in current_dataset.quads((None, None, res, None))
-               if p not in (RDF.type, MS.style) and isinstance(s, URIRef)}
+               if p not in left_out and isinstance(s, URIRef)}
     return outbound, inbound
 
 def get_link_properties(resource_uri):

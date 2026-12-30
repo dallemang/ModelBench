@@ -3,7 +3,8 @@
 @prefix rdfs:    <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .
 
-# The OntoBench style vocabulary: how the Explorer draws things, by class.
+# The OntoBench style vocabulary: how the Explorer draws things, by class, and where it
+# puts them.
 # Style statements live in *.view.ttl files next to the data they style.
 #
 #   fi:FinancialInstrument ms:style [ ms:shape "square" ] .
@@ -120,3 +121,89 @@ ms:shape a owl:AnnotationProperty ;
 Cytoscape's: "rectangle", "round-rectangle" (the default), "ellipse", "diamond",
 "triangle", "hexagon", "octagon", "star", "tag" and the others it lists. Added here:
 "square" and "circle", which have equal sides."""@en .
+
+# Layout rules: where the Explorer puts things
+
+ms:Layout a owl:Class ;
+    rdfs:label "layout rule"@en ;
+    rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment "One or more rules about where the Explorer puts nodes. Usually a blank node."@en .
+
+ms:layout a owl:AnnotationProperty ;
+    rdfs:label "layout"@en ;
+    rdfs:range ms:Layout ;
+    rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Gives layout rules for a property (its links), a class (its instances and those of
+its subclasses) or a single resource. For example,
+
+  rel:issues ms:layout [ ms:direction "right" ; ms:adjacent true ] .
+
+puts what is issued directly to the right of its issuer. Rules are followed as far as
+possible: where two contradict each other, the one with the higher ms:priority wins."""@en .
+
+ms:direction a owl:AnnotationProperty ;
+    rdfs:label "direction"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """On a property: which way its links point, from subject to object: "right", "left",
+"up" or "down". With ms:order-by, on a class: which way the values increase."""@en .
+
+ms:adjacent a owl:AnnotationProperty ;
+    rdfs:label "adjacent"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """True to put nodes directly beside each other: as close as the link's label allows, and
+level. If one has several on that side, they are lined up along their near edges, and it
+is centered on them where it can be. Goes with ms:direction on a property, ms:above,
+ms:below, ms:left-of and ms:right-of."""@en .
+
+ms:above a owl:AnnotationProperty ;
+    rdfs:label "above"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Puts the instances of a class above those of another class that they have a link with. Between
+two single resources, no link is needed."""@en .
+
+ms:below a owl:AnnotationProperty ;
+    rdfs:label "below"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Puts the instances of a class below those of another class that they have a link with. Between
+two single resources, no link is needed."""@en .
+
+ms:left-of a owl:AnnotationProperty ;
+    rdfs:label "left of"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Puts the instances of a class left of those of another class that they have a link with. Between
+two single resources, no link is needed."""@en .
+
+ms:right-of a owl:AnnotationProperty ;
+    rdfs:label "right of"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Puts the instances of a class right of those of another class that they have a link with. Between
+two single resources, no link is needed."""@en .
+
+ms:align a owl:AnnotationProperty ;
+    rdfs:label "align"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Lines the instances of a class up in a "row" or a "column"."""@en .
+
+ms:order-by a owl:AnnotationProperty ;
+    rdfs:label "order by"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Puts the instances of a class in the order of their values for this property, such as a
+date, going ms:direction ("right" if not stated). Equal values are not ordered."""@en .
+
+ms:side a owl:AnnotationProperty ;
+    rdfs:label "side"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Puts the instances of a class at the "top", "bottom", "left" or "right" of everything else."""@en .
+
+ms:pinned a owl:AnnotationProperty ;
+    rdfs:label "pinned"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """True to keep a single resource where it is, with a pin icon. No rule moves it, but it can
+still be dragged."""@en .
+
+ms:priority a owl:AnnotationProperty ;
+    rdfs:label "priority"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """A number that says which rule wins where rules contradict each other: the higher one. 0 if
+not stated. At equal priority, rules between particular nodes go before ms:order-by,
+ms:align and ms:side, in that order."""@en .

@@ -148,6 +148,29 @@ Other kinds of image and gradient are not supported.
 
 If you set a fill but no `ms:color`, the label is black or white, whichever is easier to read.
 
+## Layout rules for the Explorer
+
+View files can also say where the Explorer puts things, with `ms:layout` on a property, a class or a single resource. A file of their own, such as `my-data-layout.view.ttl`, keeps them apart from the styles.
+
+```turtle
+rel:issues           ms:layout [ ms:direction "right" ; ms:adjacent true ] .
+lst:Listing          ms:layout [ ms:below eq:CommonShare ] .
+cae:CorporateAction  ms:layout [ ms:order-by oc:hasEventDateValue ; ms:direction "right" ] .
+:QnityStock          ms:layout [ ms:pinned true ] .
+```
+
+- **Link direction:** `ms:direction` on a property makes its links point `right`, `left`, `up` or `down`.
+- **Beside each other:** `ms:above`, `ms:below`, `ms:left-of` and `ms:right-of` place the instances of a class beside those of another class that they are linked to, or one resource beside another.
+- **Directly beside:** add `ms:adjacent true` to either of those to keep the nodes close and level. Several on the same side are lined up along their near edges.
+- **Order:** `ms:order-by` puts instances in order of a property's values, going right unless `ms:direction` says otherwise.
+- **Row or column:** `ms:align "row"` or `"column"`.
+- **Side:** `ms:side "top"`, `"bottom"`, `"left"` or `"right"` puts instances on that side of everything else.
+- **Pin:** `ms:pinned true` on a resource keeps it where it is and shows a pin. You can still drag it.
+
+The Explorer follows the rules whenever you add or expand something. In a watched folder it also does so when you save a change to them; changing a style or a pin moves nothing. You can drag nodes, but the next layout applies the rules again.
+
+If rules contradict each other, each is followed as far as the others allow, and the toolbar names the ones that were not fully followed. Give a rule `ms:priority` with a higher number to let it win.
+
 ## Names
 
 Everywhere OntoBench shows a resource (class tree, SKOS tree, instance lists, resource pages, the Explorer, property names), it picks the name the same way:

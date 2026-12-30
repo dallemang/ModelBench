@@ -17,16 +17,22 @@
  *
  * Nodes can be styled by type: ms:style statements on classes, usually in a *.view.ttl file.
  * The backend works out each node's style (inheritance and overrides); see ontology/ms.ttl.
+ *
+ * View files can also have layout rules (ms:layout), which replace the cose layout
+ * (layout-rules.js). They are followed whenever something is added, and when they change.
  */
 
 import { apiGet, apiPost } from './api.js';
 import { showResourceSummary, showPropertyDetails, showPlaceholderDetails, clearExplorerDetails } from './explorer-panel.js';
 import { openMenu, closeMenu } from './explorer-menu.js';
+import { showPins } from './explorer-pins.js';
+import { positionsByRules } from './layout-rules.js';
 
 let cy = null;
 const seeds = new Set();     // node ids (URIs) added via openInExplorer
 const expanded = new Set();  // node ids whose outbound links are currently shown
 let busy = false;            // an expansion/layout is in progress
+let rulesInUse = '';         // the layout rules at the last layout, to notice changes
 const ignoredValues = new Set();  // style values left out because they aren't valid
 
 const LINK_LIMIT = 100;      // max links added per expansion, per direction
@@ -277,6 +283,7 @@ function ensureCy() {
     boxSelectionEnabled: false
   });
 
+  showPins(cy);
   cy.on('dbltap', 'node', evt => toggleNode(evt.target));
   cy.on('cxttap', 'node', evt => openNodeMenu(evt.target, evt.renderedPosition));
   cy.on('tap', 'node, edge', evt => showSelection(evt.target));
@@ -352,19 +359,61 @@ export async function refreshExplorerStyles() {
 }
 
 /**
+ * Get the layout rules for the nodes in the graph, and mark the pinned nodes.
+ */
+async function getLayoutRules() {
+  const result = await apiPost('/layout_rules', {
+    nodes: Object.fromEntries(cy.nodes().map(n => [n.id(), n.data('type') || null]))
+  });
+  const pinned = new Set(result.rules.filter(rule => rule.kind === 'pin').flatMap(rule => rule.nodes));
+  cy.batch(() => cy.nodes().forEach(node => { node.toggleClass('pinned', pinned.has(node.id())); }));
+  return result;
+}
+
+// Pinning or unpinning is not a reason to move anything, so pins are left out
+const rulesText = rules => rules.filter(rule => rule.kind !== 'pin').map(rule => `${rule.text} ${rule.priority}`).join('\n');
+
+/**
+ * Get the layout rules again and, if they changed, move the nodes to follow them.
+ * @returns {{moved: boolean, invalid: string[], idle: string[]}} whether the rules changed,
+ *   what could not be used, and the rules that are about nothing in the graph
+ */
+export async function refreshExplorerLayout() {
+  while (busy) await new Promise(resolve => setTimeout(resolve, 100));
+  if (!cy || cy.nodes().empty()) return { moved: false, invalid: [], idle: [] };
+
+  busy = true;
+  try {
+    const { rules, invalid } = await getLayoutRules();
+    if (rulesText(rules) === rulesInUse) return { moved: false, invalid, idle: [] };
+    const idle = await relayout();
+    const box = cy.nodes().boundingBox();
+    const view = cy.extent();
+    if (box.x1 < view.x1 || box.x2 > view.x2 || box.y1 < view.y1 || box.y2 > view.y2) fitExplorer();
+    return { moved: true, invalid, idle };
+  } finally {
+    busy = false;
+  }
+}
+
+/**
  * Say in the toolbar how the last change to a view file went.
  * @param {{file, error}[]|null} errors - files that could not be used; null clears the message
  * @param {string[]} ignored - style values that aren't valid
+ * @param {Object} layout - what refreshExplorerLayout() returned
  */
-export function showStyleStatus(errors, ignored = []) {
+export function showStyleStatus(errors, ignored = [], { moved = false, invalid = [], idle = [] } = {}) {
   const el = document.getElementById('explorer-style-status');
   if (!el) return;
   const problems = (errors || []).map(e => `${e.file}: ${e.error} (its previous styles are kept)`);
   if (ignored.length) problems.push(`Not a valid value, ignored: ${ignored.join(', ')}`);
+  if (invalid.length) problems.push(`Not a valid layout rule, ignored: ${invalid.join(', ')}`);
+  const updated = `${moved ? 'Layout' : 'Styles'} updated ${new Date().toLocaleTimeString()}`
+    + (idle.length ? `\nNothing in the diagram yet for: ${idle.join('; ')}` : '');
   el.classList.toggle('error', problems.length > 0);
   el.textContent = !errors ? ''
     : problems.length ? problems.join('\n')
-    : `Styles updated ${new Date().toLocaleTimeString()}`;
+    : updated;
 }
 
 /**
@@ -415,9 +464,19 @@ export async function openInExplorer(uri) {
   if (cy.nodes().length === 1) {
     cy.zoom(1);
     cy.center(node);
-  } else {
-    cy.animate({ center: { eles: node } }, { duration: 300 });
   }
+  if (!busy) {
+    busy = true;
+    try {
+      const { rules } = await getLayoutRules();
+      if (rulesText(rules)) await relayout();
+    } catch (error) {
+      console.warn('Could not get the layout rules:', error);
+    } finally {
+      busy = false;
+    }
+  }
+  if (cy.nodes().length > 1 && node.inside()) cy.animate({ center: { eles: node } }, { duration: 300 });
 }
 
 async function toggleNode(node) {
@@ -717,12 +776,48 @@ function pruneUnreachable() {
 }
 
 /**
- * Re-lay out the whole graph around a fixed anchor node.
- * The force-directed layout runs without animation (no visible springing); then the anchor
- * is restored to its old position and every other node animates directly to its new place.
+ * Re-lay out the whole graph, by the layout rules if there are any. Every node animates
+ * directly to its new place, except the pinned nodes, which stay where they are.
+ * @param {Object} [anchor] - a node to keep where it is, if nothing is pinned
+ * @returns {string[]} the layout rules that are about nothing in the graph
  */
 async function relayout(anchor) {
-  const anchorPos = { ...anchor.position() };
+  let rules = [];
+  try {
+    ({ rules } = await getLayoutRules());
+  } catch (error) {
+    console.warn('Could not get the layout rules:', error);
+  }
+  if (cy.nodes().empty()) return [];  // cleared meanwhile
+
+  const { positions, unmet, idle } = rules.length
+    ? positionsByRules(cy, rules)
+    : { positions: await cosePositions(), unmet: [], idle: [] };
+  rulesInUse = rulesText(rules);
+  document.getElementById('explorer-layout-status').textContent =
+    unmet.length ? `Layout rules not fully followed: ${unmet.join('; ')}` : '';
+
+  // Shift the whole result to keep the anchor, or else the middle of the graph, in place
+  const shift = { x: 0, y: 0 };
+  if (cy.nodes('.pinned').empty()) {
+    const still = anchor?.inside() ? anchor : cy.nodes();
+    still.forEach(n => {
+      shift.x += (n.position().x - positions.get(n.id()).x) / still.length;
+      shift.y += (n.position().y - positions.get(n.id()).y) / still.length;
+    });
+  }
+  const animations = cy.nodes().map(n => {
+    const { x, y } = positions.get(n.id());
+    return n.animation({ position: { x: x + shift.x, y: y + shift.y } }, { duration: 350, easing: 'ease-out' }).play().promise();
+  });
+  await Promise.all(animations);
+  return idle;
+}
+
+/**
+ * Positions from Cytoscape's force-directed layout, which runs without being seen.
+ */
+async function cosePositions() {
   const start = new Map();
   cy.nodes().forEach(n => start.set(n.id(), { ...n.position() }));
 
@@ -744,21 +839,9 @@ async function relayout(anchor) {
   layout.run();
   await done;
 
-  // Keep the clicked node exactly where it was by shifting the whole result
-  const dx = anchorPos.x - anchor.position().x;
-  const dy = anchorPos.y - anchor.position().y;
-  const target = new Map();
-  cy.nodes().forEach(n => {
-    const p = n.position();
-    target.set(n.id(), { x: p.x + dx, y: p.y + dy });
-  });
-
-  // Jump back to the starting positions, then glide to the new ones
+  const positions = new Map(cy.nodes().map(n => [n.id(), { ...n.position() }]));
   cy.batch(() => cy.nodes().forEach(n => n.position(start.get(n.id()))));
-  const animations = cy.nodes().map(n =>
-    n.animation({ position: target.get(n.id()) }, { duration: 350, easing: 'ease-out' }).play().promise()
-  );
-  await Promise.all(animations);
+  return positions;
 }
 
 /**
@@ -777,6 +860,8 @@ export function clearExplorer() {
   expanded.clear();
   busy = false;
   closeMenu();
+  rulesInUse = '';
+  document.getElementById('explorer-layout-status').textContent = '';
   if (cy) cy.elements().remove();
   showSelection(null);
 }

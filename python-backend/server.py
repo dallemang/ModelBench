@@ -8,7 +8,7 @@ import json
 import os
 import re
 import uuid
-from typing import Literal as OneOf, Optional, List
+from typing import Dict, Literal as OneOf, Optional, List
 import tempfile
 import shutil
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form
@@ -42,6 +42,7 @@ from main import (
     get_link_values,
     get_property_description,
     get_node_styles,
+    get_layout_rules,
     update_view_file,
     build_ontology_context_for_ai,
     clear_dataset
@@ -93,6 +94,9 @@ class ViewFileRequest(BaseModel):
 class NodeStylesRequest(BaseModel):
     uris: List[str]
     classes: List[str] = []
+
+class LayoutRulesRequest(BaseModel):
+    nodes: Dict[str, Optional[str]]  # node id -> class, for placeholders
 
 class AddTripleRequest(BaseModel):
     subject: str
@@ -308,6 +312,13 @@ def node_styles_endpoint(request: NodeStylesRequest):
         raise HTTPException(status_code=400, detail="No dataset currently loaded")
     return {"styles": get_node_styles([URIRef(uri) for uri in request.uris]),
             "class_styles": get_node_styles([URIRef(uri) for uri in request.classes], of_classes=True)}
+
+@app.post("/layout_rules")
+def layout_rules_endpoint(request: LayoutRulesRequest):
+    """The layout rules in the view files, as they apply to the Explorer's nodes"""
+    if main.current_dataset is None:
+        raise HTTPException(status_code=400, detail="No dataset currently loaded")
+    return get_layout_rules(request.nodes)
 
 @app.get("/hierarchy")
 def get_current_hierarchy():

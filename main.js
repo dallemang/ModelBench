@@ -3,7 +3,7 @@ import { createClassDiagram, resetViewportState } from './js/cytoscape-renderer.
 import { switchTab, resetLayout, fitToScreen, debugDiagramData, setLayoutType, setHierarchyData, getCurrentLayoutType, toggleRestrictions, toggleDark } from './js/ui-controls.js';
 import { buildTreeHtml, selectClass, loadClassInstancesPage, openResource, openClassFromDetails, navigateBack, selectOntology, selectConcept, toggleNode, setTreeState, getClassData, getConceptData, resetConceptData, getNamespaces, countClasses } from './js/tree-builder.js';
 import { assignColorsToGraphs, resetGraphColors } from './js/color-utils.js';
-import { openInExplorer, fitExplorer, clearExplorer, refreshExplorerStyles, showStyleStatus } from './js/explorer.js';
+import { openInExplorer, fitExplorer, clearExplorer, refreshExplorerStyles, refreshExplorerLayout, showStyleStatus } from './js/explorer.js';
 import { isRdfFile, readFolder, watchFolder, stopWatchingFolders } from './js/folder-watch.js';
 
 // Helper function to render import details recursively
@@ -400,7 +400,7 @@ async function applyViewFileChanges(changes) {
       else brokenViewFiles.delete(change.path);
     }
     const ignored = await refreshExplorerStyles();
-    showStyleStatus([...brokenViewFiles.values()], ignored);
+    showStyleStatus([...brokenViewFiles.values()], ignored, await refreshExplorerLayout());
   } catch (error) {
     showStyleStatus([{ file: 'Styles', error: error.message }], []);
     throw error;  // so the watcher tries again

@@ -89,7 +89,8 @@ Resolution order for each `owl:imports`: (0) URI map, (1) file relative to the i
 - `python-backend/server.py` - FastAPI endpoints; `main.py` - RDF loading/query logic; `hierarchy.py`; `ai_*.py` - AI providers/config
 - `js/explorer-panel.js` - Explorer details panel: `/resource` for a clicked node, `/property` (`get_property_description` in `main.py`) for a clicked link
 - `js/explorer-menu.js` - Pop-up menu on Explorer nodes; `js/explorer.js` fills it from `/link_properties` and expands one property from `/link_values`, using placeholder nodes for several values of a type
-- `ontology/ms.ttl` - Vocabulary for styling Explorer nodes by class (`ms:style`); resolved by `get_node_styles` in `main.py`, drawn by `js/explorer.js`
+- `js/layout-rules.js` - Explorer layout by rules (`ms:layout`): turns the rules from `/layout_rules` (`get_layout_rules` in `main.py`) into constraints that don't contradict each other, solved with WebCola. Without rules, `js/explorer.js` uses Cytoscape's cose layout. `js/explorer-pins.js` draws the pin icons
+- `ontology/ms.ttl` - Vocabulary for Explorer styles by class (`ms:style`, resolved by `get_node_styles` in `main.py`, drawn by `js/explorer.js`) and layout rules (`ms:layout`)
 - `examples/` - CDMC and FIBO 2025Q4 ontology suites
 - `wish.md` - Known gaps not yet fixed
 - `dist/` - Built frontend (generated)

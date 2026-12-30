@@ -423,6 +423,9 @@
         font-size: 12px;
         color: #666;
       }
+      #explorer-layout-status { font-size: 12px; color: #8a5a00; white-space: pre-line; }
+      #explorer-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; }
+      #explorer-pins svg { position: absolute; left: 0; top: 0; width: 22px; height: 22px; transform-origin: 0 0; }
       #explorer-style-status {
         margin-left: auto;
         flex-shrink: 0;
@@ -955,6 +958,7 @@
                 <button onclick="fitExplorer()">Fit to Screen</button>
                 <button onclick="clearExplorer()">Clear</button>
                 <span class="explorer-hint">Click a node or link for details. Double-click a node to expand or collapse its links (both directions; arrows show which way). Two-finger click (right-click) a node to pick one property. Add resources with "Open in Explorer" on an instance's details.</span>
+                <span id="explorer-layout-status"></span>
                 <span id="explorer-style-status"></span>
               </div>
               <div id="explorer-status"></div>

@@ -152,16 +152,18 @@ function explorerStyle() {
       selector: 'node.seed',
       style: { 'border-width': 3 }
     },
-    // Styles from the node's classes override everything above; selection still shows
+    // Styles from the node's classes override everything above
     ...STYLE_PROPERTIES.map(name => ({
       selector: `node[${styleField(name)}]`,
       style: { [name]: `data(${styleField(name)})` }
     })),
+    // Selection is a ring outside the border, so the node's own border still shows
     {
       selector: 'node:selected',
       style: {
-        'border-color': '#e8890c',
-        'border-width': ele => Math.max(3, parseFloat(ele.data(styleField('border-width'))) || 0)
+        'outline-color': '#e8890c',
+        'outline-width': 3,
+        'outline-offset': 3
       }
     },
     // The two blank lines under the label push it off the edge, and turn with it at any

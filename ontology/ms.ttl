@@ -58,7 +58,7 @@ ms:background-opacity a owl:AnnotationProperty ;
 ms:border-color a owl:AnnotationProperty ;
     rdfs:label "border color"@en ;
     rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
-    rdfs:comment "A CSS color. A selected node always has an orange border."@en .
+    rdfs:comment "A CSS color. A selected node has an orange ring outside its border."@en .
 
 ms:border-style a owl:AnnotationProperty ;
     rdfs:label "border style"@en ;

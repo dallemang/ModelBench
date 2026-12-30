@@ -387,13 +387,32 @@ export async function refreshExplorerLayout() {
     const { rules, invalid } = await getLayoutRules();
     if (rulesText(rules) === rulesInUse) return { moved: false, invalid, idle: [] };
     const idle = await relayout();
-    const box = cy.nodes().boundingBox();
-    const view = cy.extent();
-    if (box.x1 < view.x1 || box.x2 > view.x2 || box.y1 < view.y1 || box.y2 > view.y2) fitExplorer();
+    keepInView();
     return { moved: true, invalid, idle };
   } finally {
     busy = false;
   }
+}
+
+/**
+ * Lay out the graph again as it is, for example after unpinning or dragging nodes.
+ */
+export async function redoExplorerLayout() {
+  if (busy || !cy || cy.nodes().empty()) return;
+  busy = true;
+  try {
+    await relayout();
+    keepInView();
+  } finally {
+    busy = false;
+  }
+}
+
+/** Fit the graph on screen if part of it is outside. */
+function keepInView() {
+  const box = cy.nodes().boundingBox();
+  const view = cy.extent();
+  if (box.x1 < view.x1 || box.x2 > view.x2 || box.y1 < view.y1 || box.y2 > view.y2) fitExplorer();
 }
 
 /**

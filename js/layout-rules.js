@@ -2,8 +2,8 @@
  * Layout rules for the Explorer (ms:layout, see ontology/ms.ttl).
  *
  * The rules become constraints on the x and y of pairs of nodes. They are taken in order of
- * priority, and a constraint that contradicts the ones before it is left out, so a rule is
- * followed as far as the others allow. WebCola then finds positions that keep linked nodes
+ * priority, and a constraint that contradicts the ones before it, or would put one node on top
+ * of another, is left out, so a rule is followed as far as the others allow. WebCola then finds positions that keep linked nodes
  * together and nodes from overlapping, within those constraints.
  */
 
@@ -27,7 +27,9 @@ const DIRECTIONS = {
  * It keeps an example position for every node, which shows that they can.
  */
 class Constraints {
-  constructor(count) {
+  constructor(width, height) {
+    const count = width.length;
+    this.size = { x: width, y: height };
     this.list = [];
     // The extra node is the origin, which pinned nodes are measured from
     this.origin = count;
@@ -39,7 +41,10 @@ class Constraints {
     }
   }
 
-  /** Add constraints together; if they contradict the ones already there, add none of them. */
+  /**
+   * Add constraints together. If they contradict the ones already there, or make nodes
+   * overlap, add none of them.
+   */
   add(constraints) {
     const saved = { x: [...this.position.x], y: [...this.position.y] };
     const added = [];
@@ -50,7 +55,7 @@ class Constraints {
       this.after[axis][from].push([to, distance]);
       added.push(this.after[axis][from]);
       return this.push(axis, from, to, distance);
-    }));
+    })) && !(constraints.some(c => c.exact) && this.overlaps([...this.list, ...constraints]));
     if (fits) {
       this.list.push(...constraints);
     } else {
@@ -58,6 +63,44 @@ class Constraints {
       this.position = saved;
     }
     return fits;
+  }
+
+  /** Whether exact constraints on both axes put any two nodes on top of each other. */
+  overlaps(constraints) {
+    const x = this.offsets('x', constraints);
+    const y = this.offsets('y', constraints);
+    const fixedTogether = new Map();  // nodes whose places relative to each other are settled
+    this.size.x.forEach((_, node) => {
+      const key = `${x[node].block},${y[node].block}`;
+      fixedTogether.set(key, [...(fixedTogether.get(key) || []), node]);
+    });
+    const apart = (offsets, size, a, b) =>
+      Math.abs(offsets[a].offset - offsets[b].offset) >= (size[a] + size[b]) / 2;
+    return [...fixedTogether.values()].some(nodes => nodes.some((a, i) => nodes.slice(i + 1).some(b =>
+      !apart(x, this.size.x, a, b) && !apart(y, this.size.y, a, b))));
+  }
+
+  /** For each node, the block of nodes it is tied to by exact constraints, and its place in it. */
+  offsets(axis, constraints) {
+    const ties = this.position[axis].map(() => []);
+    constraints.filter(c => c.axis === axis && c.exact).forEach(({ a, b, gap }) => {
+      ties[a].push([b, gap]);
+      ties[b].push([a, -gap]);
+    });
+    const found = [];
+    ties.forEach((_, block) => {
+      if (found[block]) return;
+      found[block] = { block, offset: 0 };
+      const queue = [block];
+      while (queue.length) {
+        const node = queue.pop();
+        ties[node].filter(([next]) => !found[next]).forEach(([next, gap]) => {
+          found[next] = { block, offset: found[node].offset + gap };
+          queue.push(next);
+        });
+      }
+    });
+    return found;
   }
 
   /** Move nodes along until the new constraint holds. If that moves its own start, it can't. */
@@ -110,7 +153,7 @@ export function positionsByRules(cy, rules) {
   };
   const inLine = (axis, a, b) => ({ axis, a, b, gap: 0, exact: true });
 
-  const constraints = new Constraints(elements.length);
+  const constraints = new Constraints(width, height);
   pinned.forEach(id => {
     const { x, y } = elements[index.get(id)].position();
     constraints.add([
@@ -140,7 +183,9 @@ export function positionsByRules(cy, rules) {
       const level = inLine(axis === 'x' ? 'y' : 'x', a, b);
       if (constraints.add([beside(direction, a, b, true), ...(single ? [level] : [])])) return false;
       // Otherwise as much of that as possible, and the rule counts as not followed
-      constraints.add([beside(direction, a, b), ...(single ? [level] : [])]) || constraints.add([beside(direction, a, b)]);
+      constraints.add([beside(direction, a, b, true)])
+        || constraints.add([beside(direction, a, b), ...(single ? [level] : [])])
+        || constraints.add([beside(direction, a, b)]);
       return true;
     });
     return [failed.length, pairs.length];

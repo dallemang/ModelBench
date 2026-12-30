@@ -167,9 +167,9 @@ cae:CorporateAction  ms:layout [ ms:order-by oc:hasEventDateValue ; ms:direction
 - **Side:** `ms:side "top"`, `"bottom"`, `"left"` or `"right"` puts instances on that side of everything else.
 - **Pin:** `ms:pinned true` on a resource keeps it where it is and shows a pin. You can still drag it.
 
-The Explorer follows the rules whenever you add or expand something. In a watched folder it also does so when you save a change to them; changing a style or a pin moves nothing. You can drag nodes, but the next layout applies the rules again.
+The Explorer follows the rules whenever you add or expand something. In a watched folder it also does so when you save a change to them; changing a style or a pin moves nothing. You can drag nodes, but the next layout applies the rules again. **Redo Layout** in the toolbar applies them at once, for example after dragging or unpinning.
 
-If rules contradict each other, each is followed as far as the others allow, and the toolbar names the ones that were not fully followed. Give a rule `ms:priority` with a higher number to let it win.
+If rules contradict each other, or would put nodes on top of each other, each is followed as far as the others allow, and the toolbar names the ones that were not fully followed. Give a rule `ms:priority` with a higher number to let it win.
 
 ## Names
 

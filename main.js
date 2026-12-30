@@ -3,7 +3,7 @@ import { createClassDiagram, resetViewportState } from './js/cytoscape-renderer.
 import { switchTab, resetLayout, fitToScreen, debugDiagramData, setLayoutType, setHierarchyData, getCurrentLayoutType, toggleRestrictions, toggleDark } from './js/ui-controls.js';
 import { buildTreeHtml, selectClass, loadClassInstancesPage, openResource, openClassFromDetails, navigateBack, selectOntology, selectConcept, toggleNode, setTreeState, getClassData, getConceptData, resetConceptData, getNamespaces, countClasses } from './js/tree-builder.js';
 import { assignColorsToGraphs, resetGraphColors } from './js/color-utils.js';
-import { openInExplorer, fitExplorer, clearExplorer, refreshExplorerStyles, refreshExplorerLayout, showStyleStatus } from './js/explorer.js';
+import { openInExplorer, fitExplorer, clearExplorer, refreshExplorerStyles, refreshExplorerLayout, redoExplorerLayout, showStyleStatus } from './js/explorer.js';
 import { isRdfFile, readFolder, watchFolder, stopWatchingFolders } from './js/folder-watch.js';
 
 // Helper function to render import details recursively
@@ -673,6 +673,7 @@ window.openClassFromDetails = openClassFromDetails;
 window.navigateBack = navigateBack;
 window.openInExplorer = openInExplorer;
 window.fitExplorer = fitExplorer;
+window.redoExplorerLayout = redoExplorerLayout;
 window.clearExplorer = clearExplorer;
 // Links in the Explorer's details panel: show the class or resource in the Class Hierarchy tab
 window.showExplorerNodeDetails = (uri) => {

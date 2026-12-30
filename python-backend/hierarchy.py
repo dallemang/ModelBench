@@ -3,6 +3,7 @@
 Hierarchy building module for OntoBench - builds hierarchical tree structures from RDF data
 """
 
+import json
 import re
 
 from rdflib import BNode, Literal, URIRef
@@ -521,14 +522,159 @@ def count_direct_instances(dataset):
     return {cls: len(subjects) for cls, subjects in members.items()}
 
 
+_CARDINALITIES = {
+    # predicate: (sets a minimum, sets a maximum)
+    OWL.cardinality: (True, True), OWL.qualifiedCardinality: (True, True),
+    OWL.minCardinality: (True, False), OWL.minQualifiedCardinality: (True, False),
+    OWL.maxCardinality: (False, True), OWL.maxQualifiedCardinality: (False, True),
+}
+
+_COMBINATIONS = {OWL.unionOf: "union", OWL.intersectionOf: "intersection", OWL.complementOf: "complement"}
+
+
+class ClassExpressionReader:
+    """Reads anonymous OWL classes from all graphs of a dataset, for the Class Diagram.
+
+    An expression is one of:
+      {"type": "class", "uri", "label"}
+      {"type": "union" | "intersection" | "complement", "members": [expression, ...]}
+      {"type": "restriction", "property", "property_label", "quantifier", "filler": expression}
+    where quantifier is "\u2203" (some), "\u2200" (only), or a cardinality: "[1]", "[0,1]", "[2,*]".
+
+    Not covered, because they don't lead to a class: datatype fillers, owl:hasValue,
+    owl:hasSelf and owl:oneOf.
+    """
+
+    def __init__(self, dataset):
+        self.dataset = dataset
+        self._labels = {}
+
+    def _objects(self, subject, predicate):
+        return {o for _, _, o, _ in self.dataset.quads((subject, predicate, None, None))}
+
+    def _object(self, subject, predicate):
+        return next(iter(self._objects(subject, predicate)), None)
+
+    def _label(self, resource):
+        if resource not in self._labels:
+            self._labels[resource] = get_label_from_dataset(self.dataset, resource)
+        return self._labels[resource]
+
+    def _list(self, head):
+        items, seen = [], set()
+        while head is not None and head != RDF.nil and head not in seen:
+            seen.add(head)
+            items.append(self._object(head, RDF.first))
+            head = self._object(head, RDF.rest)
+        return items
+
+    def _named(self, uri):
+        if _is_datatype_uri(str(uri)) or (uri, RDF.type, RDFS.Datatype, None) in self.dataset:
+            return None
+        return {"type": "class", "uri": str(uri), "label": self._label(uri)}
+
+    def _property(self, restriction):
+        """(uri, label) of the restricted property; an inverse is marked with \u207b."""
+        prop = self._object(restriction, OWL.onProperty)
+        if isinstance(prop, BNode):
+            inverse = self._object(prop, OWL.inverseOf)
+            return (inverse, self._label(inverse) + "\u207b") if isinstance(inverse, URIRef) else (None, None)
+        return (prop, self._label(prop)) if prop is not None else (None, None)
+
+    def _restriction(self, node, ancestors):
+        prop, label = self._property(node)
+        if prop is None:
+            return None
+
+        quantifier = filler = None
+        for predicate, symbol in ((OWL.someValuesFrom, "\u2203"), (OWL.allValuesFrom, "\u2200")):
+            value = self._object(node, predicate)
+            if value is not None:
+                quantifier, filler = symbol, value
+        if quantifier is None:
+            for predicate, (is_min, is_max) in _CARDINALITIES.items():
+                value = self._object(node, predicate)
+                if value is not None:
+                    quantifier = (int(value) if is_min else 0, int(value) if is_max else None)
+            if self._object(node, OWL.onDataRange) is not None:
+                return None
+            # A cardinality that names no class applies to the property's whole range
+            filler = self._object(node, OWL.onClass) or self._object(prop, RDFS.range)
+        if quantifier is None or filler is None:
+            return None
+
+        filler = self.read(filler, ancestors)
+        if filler is None:
+            return None
+        filler = _merge_cardinalities([filler])[0]
+        return {"type": "restriction", "property": str(prop), "property_label": label,
+                "quantifier": quantifier, "filler": filler}
+
+    def read(self, node, ancestors=frozenset()):
+        """The expression for a class, or None if it is something the diagram doesn't draw."""
+        if isinstance(node, URIRef):
+            return self._named(node)
+        if not isinstance(node, BNode) or node in ancestors:
+            return None
+        ancestors = ancestors | {node}
+
+        for predicate, kind in _COMBINATIONS.items():
+            value = self._object(node, predicate)
+            if value is None:
+                continue
+            parts = [value] if predicate == OWL.complementOf else self._list(value)
+            members = _merge_cardinalities([m for m in (self.read(p, ancestors) for p in parts) if m])
+            return {"type": kind, "members": members} if members else None
+        return self._restriction(node, ancestors)
+
+    def of_class(self, uri):
+        """Anonymous superclasses and equivalent classes of a named class.
+
+        Each is an expression with "relation": "subClassOf" or "equivalentClass".
+        """
+        result = []
+        for relation, predicate in (("subClassOf", RDFS.subClassOf), ("equivalentClass", OWL.equivalentClass)):
+            found = [self.read(o) for o in self._objects(URIRef(uri), predicate) if isinstance(o, BNode)]
+            result += [{**e, "relation": relation} for e in _merge_cardinalities([e for e in found if e])]
+        return result
+
+
+def _merge_cardinalities(expressions):
+    """Drop repeats, join min and max on the same property and class, and write cardinalities out."""
+    result, bounds = [], {}
+    for e in expressions:
+        if e["type"] == "restriction" and isinstance(e["quantifier"], tuple):
+            key = (e["property"], e["property_label"], json.dumps(e["filler"], sort_keys=True))
+            low, high = e["quantifier"]
+            if key in bounds:
+                old_low, old_high = bounds[key]["quantifier"]
+                low = max(low, old_low)
+                high = min((h for h in (high, old_high) if h is not None), default=None)
+                bounds[key]["quantifier"] = (low, high)
+                continue
+            e = bounds[key] = dict(e)
+            result.append(e)
+        elif e not in result:
+            result.append(e)
+    for e in bounds.values():
+        low, high = e["quantifier"]
+        e["quantifier"] = f"[{low}]" if low == high else f"[{low},{'*' if high is None else high}]"
+    # Blank nodes come in no fixed order; sort so the diagram is the same on every load
+    return sorted(result, key=lambda e: (e.get("property_label") or e.get("label") or "",
+                                         json.dumps(e, sort_keys=True)))
+
+
 def build_class_hierarchy_from_dataset(dataset):
     """Build a hierarchical tree structure of classes from all graphs in dataset.
 
-    Each node gets "instance_count": its number of direct named instances.
+    Each node gets "instance_count": its number of direct named instances, and
+    "expressions": its anonymous superclasses and equivalent classes, such as
+    restrictions (see ClassExpressionReader).
     """
     roots = build_hierarchy(dataset, [OWL.Class, RDFS.Class], RDFS.subClassOf, object_on_top=True)
 
     counts = count_direct_instances(dataset)
+    reader = ClassExpressionReader(dataset)
     seen = set()  # nodes are shared between parents; visit each once
 
     def annotate(nodes):
@@ -537,6 +683,7 @@ def build_class_hierarchy_from_dataset(dataset):
                 continue
             seen.add(id(node))
             node["instance_count"] = counts.get(node["uri"], 0)
+            node["expressions"] = reader.of_class(node["uri"])
             annotate(node["children"])
 
     annotate(roots)

@@ -71,6 +71,26 @@ Appears next to **Class Hierarchy** whenever the loaded data contains SKOS conce
 
 Select a concept to see its scheme, broader, narrower, and related concepts (click any of them to jump there) and its other annotations. The search box above the tree finds concepts by label or URI.
 
+## Restrictions in Class Diagram
+
+Class Diagram draws OWL restrictions as solid lines, like properties with a domain and range. Dashed lines are subclass links. The label shows the kind of restriction:
+
+| Label | Meaning |
+|---|---|
+| `∃ issues` | some values from |
+| `∀ issues` | all values from |
+| `issues [1]` | exactly 1 |
+| `issues [0,1]` | at most 1 |
+| `issues [2,*]` | at least 2 |
+
+- A tiny **∪**, **∩** or **¬** node is a union, intersection or complement. It points to its parts.
+- An empty tiny node is a restriction inside another one. For "issuer is played by some (is a party to some financial instrument)", it stands for the part in parentheses.
+- **≡** marks an equivalent class instead of a superclass.
+- Each restriction is drawn only on the class that states it, not on subclasses.
+- Restrictions on datatypes, `owl:hasValue`, `owl:hasSelf` and lists of individuals (`owl:oneOf`) are not drawn.
+
+The **Restrictions** checkbox shows or hides all of this. To change how it starts, edit `SHOW_RESTRICTIONS_BY_DEFAULT` at the top of `js/cytoscape-renderer.js` and rebuild.
+
 ## Styling the Explorer
 
 The Explorer can draw nodes differently depending on their class. You say how in RDF, with `ms:style` statements on classes:

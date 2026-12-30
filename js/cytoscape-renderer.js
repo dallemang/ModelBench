@@ -4,6 +4,11 @@
 
 import { buildCytoscapeData } from './cytoscape-builder.js';
 import { buildCytoscapeDataWithRings } from './cytoscape-ring-builder.js';
+import { addClassExpressions } from './class-expressions.js';
+
+// Whether the Class Diagram's Restrictions box starts checked
+const SHOW_RESTRICTIONS_BY_DEFAULT = true;
+let restrictionsVisible = SHOW_RESTRICTIONS_BY_DEFAULT;
 
 // Global Cytoscape instance
 let cytoscapeInstance = null;
@@ -199,6 +204,7 @@ export function createClassDiagram(hierarchy, layoutType = 'rings') {
   }
   
   const { nodes, edges } = graphData;
+  addClassExpressions(hierarchy, nodes, edges);
   
   const layoutConfig = usePresetLayout
     ? {
@@ -236,6 +242,9 @@ export function createClassDiagram(hierarchy, layoutType = 'rings') {
   // Add interaction handlers for editing
   addEditingHandlers(cytoscapeInstance);
 
+  // Classes that only restrictions mention are hidden with them, handles included
+  applyRestrictionVisibility();
+
   // Set up legend highlighting on node hover
   setupLegendHighlighting(cytoscapeInstance);
   
@@ -269,6 +278,25 @@ export function createClassDiagram(hierarchy, layoutType = 'rings') {
  */
 export function getCytoscapeInstance() {
   return cytoscapeInstance;
+}
+
+/**
+ * Show or hide restrictions, unions and intersections in the Class Diagram
+ * @param {boolean} visible
+ */
+export function setRestrictionsVisible(visible) {
+  restrictionsVisible = visible;
+  applyRestrictionVisibility();
+}
+
+function applyRestrictionVisibility() {
+  const checkbox = document.getElementById('show-restrictions');
+  if (checkbox) checkbox.checked = restrictionsVisible;
+  if (!cytoscapeInstance) return;
+  const elements = cytoscapeInstance.elements('[?expression]');
+  const handles = cytoscapeInstance.nodes('[type="handle"]')
+    .filter(handle => cytoscapeInstance.getElementById(handle.data('parentNode')).data('expression'));
+  elements.union(handles).toggleClass('restriction-hidden', !restrictionsVisible);
 }
 
 /**
@@ -600,6 +628,37 @@ function getCytoscapeStyle(nodes = []) {
       }
     }
   );
+
+  styles.push(
+    // A property from a class to itself: make the loop big enough to come out of the box
+    {
+      selector: 'edge[type="property"]:loop',
+      style: { 'control-point-step-size': 110, 'loop-direction': '0deg', 'loop-sweep': '-60deg' }
+    },
+    // Tiny nodes for unions, intersections and complements
+    {
+      selector: 'node[type="expression"]',
+      style: {
+        'label': 'data(label)',
+        'width': 22,
+        'height': 22,
+        'shape': 'ellipse',
+        'font-size': '16px',
+        'font-weight': 'bold',
+        'text-valign': 'center',
+        'text-halign': 'center',
+        'color': lineColor(),
+        'background-color': bgColor(),
+        'background-image': 'none',
+        'border-width': '1.5px',
+        'border-color': lineColor()
+      }
+    },
+    {
+      selector: '.restriction-hidden',
+      style: { 'display': 'none' }
+    }
+  );
   
   return styles;
 }
@@ -832,7 +891,7 @@ function addEditingHandlers(cy) {
       };
       
       // Find target node
-      const targetNode = cy.nodes().filter(node => {
+      const targetNode = cy.nodes('[type="class"]').filter(node => {
         const renderedPos = node.renderedPosition();
         const nodeWidth = 120;
         const nodeHeight = 40;

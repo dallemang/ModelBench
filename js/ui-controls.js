@@ -2,7 +2,7 @@
  * UI interaction handlers and controls
  */
 
-import { getCytoscapeInstance, resetDiagramLayout, fitDiagram, createClassDiagram, toggleDarkMode } from './cytoscape-renderer.js';
+import { getCytoscapeInstance, resetDiagramLayout, fitDiagram, createClassDiagram, setRestrictionsVisible, toggleDarkMode } from './cytoscape-renderer.js';
 import { onExplorerShown } from './explorer.js';
 
 /**
@@ -74,6 +74,13 @@ export function resetLayout() {
  */
 export function fitToScreen() {
   fitDiagram();
+}
+
+/**
+ * Show or hide restrictions in the diagram - wrapper for the renderer function
+ */
+export function toggleRestrictions(visible) {
+  setRestrictionsVisible(visible);
 }
 
 /**

@@ -1,6 +1,6 @@
 import { apiGet, apiPost, apiUpload, BACKEND } from './js/api.js';
 import { createClassDiagram, resetViewportState } from './js/cytoscape-renderer.js';
-import { switchTab, resetLayout, fitToScreen, debugDiagramData, setLayoutType, setHierarchyData, getCurrentLayoutType, toggleDark } from './js/ui-controls.js';
+import { switchTab, resetLayout, fitToScreen, debugDiagramData, setLayoutType, setHierarchyData, getCurrentLayoutType, toggleRestrictions, toggleDark } from './js/ui-controls.js';
 import { buildTreeHtml, selectClass, loadClassInstancesPage, openResource, openClassFromDetails, navigateBack, selectOntology, selectConcept, toggleNode, setTreeState, getClassData, getConceptData, resetConceptData, getNamespaces, countClasses } from './js/tree-builder.js';
 import { assignColorsToGraphs, resetGraphColors } from './js/color-utils.js';
 import { openInExplorer, fitExplorer, clearExplorer } from './js/explorer.js';
@@ -618,6 +618,7 @@ window.selectOntology = selectOntology;
 window.resetDiagramLayout = resetLayout;
 window.fitDiagram = fitToScreen;
 window.debugDiagramData = debugDiagramData;
+window.toggleRestrictions = toggleRestrictions;
 window.toggleDarkMode = toggleDark;
 window.setLayoutType = setLayoutType;
 window.navigateToClass = navigateToClass;

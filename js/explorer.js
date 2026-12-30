@@ -31,7 +31,7 @@ const NODE_FONT_SIZE = 13;
 // Style properties a node can take from its classes. The names are CSS names, which
 // Cytoscape shares, except `shape`, which is Cytoscape's own.
 const STYLE_PROPERTIES = [
-  'background-color', 'background-opacity', 'border-color', 'border-style', 'border-width',
+  'background-color', 'background-image', 'background-opacity', 'border-color', 'border-style', 'border-width',
   'color', 'font-family', 'font-size', 'font-style', 'font-weight', 'opacity', 'shape'
 ];
 
@@ -88,19 +88,72 @@ function nodeSize(label, style) {
 }
 
 /**
- * Black or white, whichever is easier to read on a CSS color.
+ * Read a CSS repeating-linear-gradient() whose stops are all in pixels, such as
+ * "repeating-linear-gradient(45deg, #5b9bd5 0px 8px, #add8e6 8px 16px)".
+ * @returns {{angle: number, stops: {color, at}[]}|null} null if it is anything else
  */
-function readableTextColor(background) {
+function parseStripes(value) {
+  const inner = /^\s*repeating-linear-gradient\((.*)\)\s*$/is.exec(value)?.[1];
+  if (!inner) return null;
+  const parts = inner.split(/,(?![^(]*\))/).map(part => part.trim());  // not the commas in rgb()
+  const angle = /^(-?[\d.]+)deg$/i.exec(parts[0]);
+  if (angle) parts.shift();
+
+  const stops = [];
+  for (const part of parts) {
+    const match = /^(.+?)\s+([\d.]+)(?:px)?(?:\s+([\d.]+)(?:px)?)?$/i.exec(part);
+    if (!match || !CSS.supports('color', match[1])) return null;
+    [match[2], match[3]].filter(Boolean).forEach(at => stops.push({ color: match[1], at: parseFloat(at) }));
+  }
+  const inOrder = stops.every((stop, i) => i === 0 || stop.at >= stops[i - 1].at);
+  if (stops.length < 2 || !inOrder || stops.at(-1).at === stops[0].at) return null;
+  return { angle: angle ? parseFloat(angle[1]) : 180, stops };  // 180deg is the CSS default
+}
+
+/**
+ * Stripes as an SVG image the size of the node. (Cytoscape has gradients, but not
+ * repeating ones.) The stripes keep their width whatever the size of the node.
+ */
+function stripesImage({ angle, stops }, width, height) {
+  // CSS angles are clockwise from "up"; the gradient starts at the corner it points away from
+  const radians = angle * Math.PI / 180;
+  const [dx, dy] = [Math.sin(radians), -Math.cos(radians)];
+  const half = (Math.abs(width * dx) + Math.abs(height * dy)) / 2;
+  const [first, last] = [stops[0].at, stops.at(-1).at];
+  const point = at => [width / 2 + dx * (at - half), height / 2 + dy * (at - half)];
+  const [x1, y1] = point(first);
+  const [x2, y2] = point(last);
+  const stopTags = stops.map(({ color, at }) =>
+    `<stop offset="${(at - first) / (last - first)}" stop-color="${escapeHtml(color).replace(/"/g, '&quot;')}"/>`).join('');
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+      <linearGradient id="s" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stopTags}</linearGradient>
+      <rect width="100%" height="100%" fill="url(#s)"/>
+    </svg>`);
+}
+
+/**
+ * Black or white, whichever is easier to read on a CSS color, or on several.
+ */
+function readableTextColor(...backgrounds) {
+  const luminances = backgrounds.map(luminance);
+  // Contrast of each with the background it suits least
+  const black = (Math.min(...luminances) + 0.05) / 0.05;
+  const white = 1.05 / (Math.max(...luminances) + 0.05);
+  return black > white ? '#000000' : '#ffffff';
+}
+
+/** Relative luminance of a CSS color, from 0 to 1, as WCAG defines it. */
+function luminance(color) {
   const ctx = document.createElement('canvas').getContext('2d');
   ctx.fillStyle = '#ffffff';
-  ctx.fillStyle = background;  // ignored if it isn't a valid color
+  ctx.fillStyle = color;  // ignored if it isn't a valid color
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b] = [...ctx.getImageData(0, 0, 1, 1).data].map(v => {
     const c = v / 255;
     return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
   });
-  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return luminance > 0.179 ? '#000000' : '#ffffff';
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 /**
@@ -110,19 +163,21 @@ function readableTextColor(background) {
 function displayData(label, style = {}) {
   // Leave out values Cytoscape can't use, so those properties keep their defaults
   const valid = {};
+  const stripes = parseStripes(style['background-image'] || '');
   STYLE_PROPERTIES.filter(name => name in style).forEach(name => {
     const value = name === 'shape' ? EQUAL_SIDED[style.shape] || style.shape : style[name];
-    if (cy.style().parse(name, value)) valid[name] = value;
+    if (name === 'background-image' ? stripes : cy.style().parse(name, value)) valid[name] = value;
     else {
       ignoredValues.add(`ms:${name} "${style[name]}"`);
       console.warn(`Ignored ms:${name} "${style[name]}" on ${label}: not a valid value`);
     }
   });
-  if (valid['background-color'] && !valid.color) {
-    valid.color = readableTextColor(valid['background-color']);
+  if (!valid.color && (stripes || valid['background-color'])) {
+    valid.color = readableTextColor(...(stripes ? stripes.stops.map(stop => stop.color) : [valid['background-color']]));
   }
 
   const data = nodeSize(label, { ...valid, shape: valid.shape && style.shape });
+  if (stripes) valid['background-image'] = stripesImage(stripes, data.w, data.h);
   Object.entries(valid).forEach(([name, value]) => { data[styleField(name)] = value; });
   return data;
 }
@@ -143,6 +198,8 @@ function explorerStyle() {
         'font-size': NODE_FONT_SIZE + 'px',
         'color': '#222',
         'background-color': '#eef4fb',
+        'background-width': '100%',
+        'background-height': '100%',
         'border-width': 1.5,
         'border-color': '#4a7fc1'
       }

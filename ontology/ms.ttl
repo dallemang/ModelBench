@@ -48,6 +48,15 @@ ms:background-color a owl:AnnotationProperty ;
     rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
     rdfs:comment "The node's fill: a CSS color such as \"#800080\", \"purple\" or \"rgb(128, 0, 128)\". If ms:color is not stated, the label is drawn in black or white, whichever is easier to read."@en .
 
+ms:background-image a owl:AnnotationProperty ;
+    rdfs:label "background image"@en ;
+    rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Stripes, drawn over ms:background-color. Of the CSS values, only
+repeating-linear-gradient() is supported, with an angle in degrees and every color
+stop in pixels: "repeating-linear-gradient(45deg, #5b9bd5 0px 8px, #add8e6 8px 16px)"
+draws diagonal stripes 8 pixels wide. Colors that share a position have a sharp edge;
+otherwise they blend."""@en .
+
 ms:background-opacity a owl:AnnotationProperty ;
     rdfs:label "background opacity"@en ;
     rdfs:domain ms:Style ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;

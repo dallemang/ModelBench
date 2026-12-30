@@ -633,6 +633,15 @@ function showSearchResults(query, data, inputId, resultsId, navigate) {
   resultsDiv.style.display = 'block';
 }
 
+// Return in a search box takes the first match, as clicking it does
+function onSearchKeydown(event) {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  const input = event.target;
+  input.dispatchEvent(new Event('input'));  // bring the matches up to date, and back if they were closed
+  const resultsDiv = input.nextElementSibling;
+  if (resultsDiv.style.display !== 'none') resultsDiv.firstElementChild?.click();
+}
+
 let helpLoaded = false;
 
 async function showHelp() {
@@ -694,6 +703,7 @@ window.onClassSearch = onClassSearch;
 window.selectConcept = selectConcept;
 window.navigateToConcept = navigateToConcept;
 window.onConceptSearch = onConceptSearch;
+window.onSearchKeydown = onSearchKeydown;
 
 // Expose state functions for debugging
 window.getClassData = getClassData;

@@ -69,7 +69,7 @@ Appears next to **Class Hierarchy** whenever the loaded data contains SKOS conce
 - **Labels:** the same rules as everywhere else in OntoBench (see **Names** below).
 - A concept with several broader concepts appears under each of them. Cycles in broader/narrower links are cut so the tree stays finite. Deprecated concepts (`owl:deprecated true`) are left out.
 
-Select a concept to see its scheme, broader, narrower, and related concepts (click any of them to jump there) and its other annotations. The search box above the tree finds concepts by label or URI.
+Select a concept to see its scheme, broader, narrower, and related concepts (click any of them to jump there) and its other annotations. The search box above the tree finds concepts by label or URI. Press Return to go to the first match, here and in the class search.
 
 ## Restrictions in Class Diagram
 

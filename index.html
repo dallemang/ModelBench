@@ -860,7 +860,7 @@
           <div id="tab-hierarchy" class="tab-pane active">
             <div style="position: relative; margin-bottom: 10px;">
               <input type="text" id="class-search-input" placeholder="Search classes by name or URI..."
-                oninput="onClassSearch(this.value)"
+                oninput="onClassSearch(this.value)" onkeydown="onSearchKeydown(event)"
                 style="width: 100%; padding: 7px 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; font-size: 13px;">
               <div id="class-search-results" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid #ddd; border-top: none; border-radius: 0 0 4px 4px; max-height: 220px; overflow-y: auto; z-index: 200; box-shadow: 0 4px 8px rgba(0,0,0,0.12);"></div>
             </div>
@@ -883,7 +883,7 @@
           <div id="tab-skos" class="tab-pane">
             <div style="position: relative; margin-bottom: 10px;">
               <input type="text" id="concept-search-input" placeholder="Search concepts by label or URI..."
-                oninput="onConceptSearch(this.value)"
+                oninput="onConceptSearch(this.value)" onkeydown="onSearchKeydown(event)"
                 style="width: 100%; padding: 7px 10px; border: 1px solid #ddd; border-radius: 4px; box-sizing: border-box; font-size: 13px;">
               <div id="concept-search-results" style="display: none; position: absolute; top: 100%; left: 0; right: 0; background: white; border: 1px solid #ddd; border-top: none; border-radius: 0 0 4px 4px; max-height: 220px; overflow-y: auto; z-index: 200; box-shadow: 0 4px 8px rgba(0,0,0,0.12);"></div>
             </div>

@@ -81,6 +81,26 @@ def clear_dataset():
     clear_namespace_registry()
     print("DEBUG: Dataset cleared", file=sys.stderr)
 
+def is_dataset_loaded():
+    return current_dataset is not None
+
+
+def find_triples(pattern):
+    """The triples (s, p, o) that match a pattern, in all graphs, each once. None matches anything."""
+    if current_dataset is None:
+        return
+    seen = set()
+    for s, p, o, _ in current_dataset.quads((*pattern, None)):
+        if (s, p, o) not in seen:
+            seen.add((s, p, o))
+            yield s, p, o
+
+
+def get_requested_plugins():
+    """The names of the plug-ins that the loaded files ask for with ms:plugin."""
+    return sorted({str(name) for _, _, name in find_triples((None, MS.plugin, None))})
+
+
 def get_skos_hierarchy():
     """SKOS concept hierarchy for the current dataset.
 

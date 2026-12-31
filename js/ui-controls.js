@@ -12,7 +12,7 @@ import { onExplorerShown } from './explorer.js';
 export function switchTab(tabName) {
   
   // Remove active class from all tab buttons and panes
-  document.querySelectorAll('.tab-button').forEach(btn => btn.classList.remove('active'));
+  document.querySelectorAll('.tab-button, .plugin-button').forEach(btn => btn.classList.remove('active'));
   document.querySelectorAll('.tab-pane').forEach(pane => {
     pane.classList.remove('active');
     pane.classList.remove('diagram-active');
@@ -22,7 +22,7 @@ export function switchTab(tabName) {
   document.querySelector('.tab-content').classList.remove('diagram-active');
   
   // Add active class to clicked tab button and corresponding pane
-  document.querySelector(`button[onclick="switchTab('${tabName}')"]`).classList.add('active');
+  document.querySelector(`button[onclick="switchTab('${tabName}')"], .plugin-button[data-tab="${tabName}"]`).classList.add('active');
   const activePane = document.getElementById(`tab-${tabName}`);
   activePane.classList.add('active');
   
@@ -51,6 +51,12 @@ export function switchTab(tabName) {
     activePane.classList.add('diagram-active');
     document.querySelector('.tab-content').classList.add('diagram-active');
     onExplorerShown();
+  }
+
+  // So are the pages of plug-ins
+  if (activePane.classList.contains('plugin-pane')) {
+    activePane.classList.add('diagram-active');
+    document.querySelector('.tab-content').classList.add('diagram-active');
   }
 
   // If switching to AI tab, initialize AI interface

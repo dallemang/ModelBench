@@ -192,6 +192,28 @@ rel:issues          ms:layout [ ms:direction "right" ; ms:view "class-diagram" ]
 
 The rules start from the layout chosen in the toolbar. Without any, the diagram stays as that layout made it. **Redo Layout** goes back to it, undoing any dragging, and applies the rules again. A diagram of many hundreds of classes can take several seconds.
 
+## Plug-ins
+
+A plug-in is a view made for one kind of model. The model asks for it by name in a view file, stated on its ontology:
+
+```turtle
+<https://massive.com/deansvault/Examples/DowDupont/terms/> ms:plugin "stock-story" .
+```
+
+While that file is loaded, a button for the plug-in appears next to the **Help** menu. Other models don't show it. Only plug-ins that come with this OntoBench can be asked for, so loading a file never runs code from it. If one isn't installed, its name is shown there instead.
+
+### Stock story
+
+Shows on one page where a stock came from and what came out of it, for data that uses the Securities Master terms.
+
+- **Start:** type a ticker, part of a company's name, or a CIK. If it has meant several stocks, OntoBench lists them with their dates, and you choose. Add a date to say which one you mean: `DOW 2016-06-01`.
+- **Move:** click another stock in the picture to tell the story from there. **Back** returns.
+- **How far it goes:** back to every stock that holders gave up or held to get this one, and forward to every stock that its holders could receive. Stocks that came out along the way but aren't part of that line are named above the picture; click one to go there, or check **Side branches** to draw them too.
+- **Share counts:** the numbers on the right are what 100 shares of each original stock had become after the last event. If holders were paid cash, a green label gives the amount for each share, and the total is under the share counts.
+- **Gaps:** notes under the picture say what the data doesn't, such as a missing ratio or an unstated order of events on one day.
+
+The same data always gives the same picture. It can also be drawn without OntoBench: in `python-backend`, run `python -m plugins.stock_story FOLDER --find DOW`.
+
 ## Names
 
 Everywhere OntoBench shows a resource (class tree, SKOS tree, instance lists, resource pages, the Explorer, property names), it picks the name the same way:

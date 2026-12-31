@@ -5,6 +5,7 @@ import { buildTreeHtml, selectClass, loadClassInstancesPage, openResource, openC
 import { assignColorsToGraphs, resetGraphColors } from './js/color-utils.js';
 import { openInExplorer, fitExplorer, clearExplorer, refreshExplorerStyles, refreshExplorerLayout, redoExplorerLayout, showStyleStatus } from './js/explorer.js';
 import { refreshDiagramLayout } from './js/diagram-rules.js';
+import { refreshPlugins, clearPlugins } from './js/plugins.js';
 import { isRdfFile, readFolder, watchFolder, stopWatchingFolders } from './js/folder-watch.js';
 
 // Helper function to render import details recursively
@@ -285,6 +286,12 @@ async function handleLoadResponse(response, source) {
     console.error('SKOS hierarchy failed, but continuing:', error);
   }
 
+  try {
+    await refreshPlugins();
+  } catch (error) {
+    console.error('Plug-ins failed, but continuing:', error);
+  }
+
   switchTab('hierarchy');
 }
 
@@ -401,6 +408,7 @@ async function applyViewFileChanges(changes) {
       else brokenViewFiles.delete(change.path);
     }
     const broken = [...brokenViewFiles.values()];
+    await refreshPlugins(false);
     const ignored = await refreshExplorerStyles();
     showStyleStatus(broken, ignored, await refreshExplorerLayout());
     // This can take seconds in a big diagram, so the watcher doesn't wait for it
@@ -480,6 +488,7 @@ async function closeDataset() {
       // Clear all tab content
       document.getElementById('hierarchy-tree').innerHTML = '';
       clearExplorer();
+      clearPlugins();
       document.getElementById('import-hierarchy-tree').innerHTML = '';
       document.getElementById('class-details').innerHTML = `
         <div class="no-selection">

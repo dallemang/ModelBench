@@ -59,6 +59,8 @@ from hierarchy import (
     get_class_properties
 )
 
+import plugins
+
 # Import AI functionality
 try:
     from ai_providers import create_provider, ChatMessage, PROVIDERS
@@ -420,6 +422,16 @@ def dump_dataset():
         
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to dump dataset: {str(e)}")
+
+@app.get("/plugins")
+def plugins_endpoint():
+    """The plug-ins that the loaded files ask for: those installed, and the names of any others"""
+    installed = plugins.installed()
+    requested = main.get_requested_plugins()
+    return {"plugins": [installed[name] for name in requested if name in installed],
+            "missing": [name for name in requested if name not in installed]}
+
+plugins.add_routes(app)
 
 # SPARQL tool definition for AI tool use
 SPARQL_TOOLS = [

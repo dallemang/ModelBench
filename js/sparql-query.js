@@ -3,7 +3,7 @@
  * Handles SPARQL query execution and result display
  */
 
-import { BACKEND } from './api.js';
+import { BACKEND, apiPost } from './api.js';
 
 // Run SPARQL query
 async function runSparqlQuery() {
@@ -29,17 +29,9 @@ async function runSparqlQuery() {
     showQueryStatus('Executing query...', 'info');
     
     try {
-        const res = await fetch(`${BACKEND}/query`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sparql_query: query }),
-        });
-        const data = await res.json();
+        const data = await apiPost('/query', { sparql_query: query });
         
-        if (data && data.error) {
-            showQueryStatus(`${data.error}`, 'error');
-            resultsDiv.innerHTML = `<div style="padding: 20px; color: #dc3545; font-family: monospace; white-space: pre-wrap; line-height: 1.4;">${escapeHtml(data.error)}</div>`;
-        } else if (data && data.success) {
+        if (data && data.success) {
             // Display results
             displayQueryResults(data, resultsDiv);
             const countLabel = data.result_type === 'graph' ? `${data.count} triples` : `${data.count || data.results?.length || 0} results`;
@@ -55,22 +47,7 @@ async function runSparqlQuery() {
     } catch (error) {
         console.error('SPARQL query failed:', error);
         
-        // Extract detailed error message from HTTP error
-        let errorMessage = error?.message || String(error) || 'Unknown error';
-        
-        // Check if it's an HTTP error with JSON detail
-        if (errorMessage && errorMessage.includes && errorMessage.includes('HTTP error') && errorMessage.includes('{"detail":')) {
-            try {
-                // Extract the JSON part from the error message
-                const jsonStart = errorMessage.indexOf('{"detail":');
-                const jsonStr = errorMessage.substring(jsonStart);
-                const errorData = JSON.parse(jsonStr);
-                errorMessage = errorData.detail || errorMessage;
-            } catch (parseError) {
-                // If JSON parsing fails, use the original message
-                console.warn('Could not parse error JSON:', parseError);
-            }
-        }
+        const errorMessage = error?.message || String(error) || 'Unknown error';
         
         showQueryStatus(errorMessage, 'error');
         resultsDiv.innerHTML = `<div style="padding: 20px; color: #dc3545; font-family: monospace; white-space: pre-wrap; line-height: 1.4;">${escapeHtml(errorMessage)}</div>`;

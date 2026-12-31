@@ -12,6 +12,9 @@ from collections import Counter
 from urllib.parse import quote
 from rdflib import Graph, Dataset, Namespace, URIRef, Literal, BNode
 from rdflib.namespace import RDF, RDFS, OWL, SKOS, XSD
+from rdflib.plugins.sparql.algebra import translateQuery, traverse
+from rdflib.plugins.sparql.parser import parseQuery
+from rdflib.plugins.sparql.parserutils import CompValue
 from rdflib.util import guess_format
 
 # Import hierarchy building functions
@@ -1537,6 +1540,28 @@ def get_graph_info():
         "graphs_count": len(list(current_dataset.graphs()))
     }
 
+def prepare_query(sparql_query, graph):
+    """Parse a SPARQL query, in which every prefix of the loaded files can be used undeclared.
+
+    rdflib only knows one prefix for each namespace, but the files can have several, such as cb:
+    in one and fibo-be-le-cb: in another. So prefixes are resolved here. PREFIX lines in the query win.
+    """
+    parsed = parseQuery(sparql_query)
+    namespaces = {prefix: str(uri) for prefix, uri in graph.namespaces()}
+    namespaces.update(global_namespaces)
+    for declaration in parsed[0]:
+        if declaration.name == "PrefixDecl":
+            namespaces[declaration.prefix or ""] = str(declaration.iri)
+
+    def resolve(part):
+        if isinstance(part, CompValue) and part.name == "pname":
+            namespace = namespaces.get(part.prefix or "", "")
+            if ":" in namespace:  # otherwise relative to a BASE, or unknown: leave it to rdflib
+                return URIRef(namespace + (part.localname or ""))
+
+    traverse(parsed[1], visitPost=resolve)
+    return translateQuery(parsed)
+
 def query_graph(sparql_query):
     """Execute a SPARQL query on the current dataset (merged graphs)"""
     global current_dataset, current_base_uri
@@ -1560,7 +1585,7 @@ def query_graph(sparql_query):
                 merged_graph.bind(prefix, namespace)
         
         # Execute query on merged graph
-        results = merged_graph.query(sparql_query)
+        results = merged_graph.query(prepare_query(sparql_query, merged_graph))
         
         # DESCRIBE or CONSTRUCT — result is a graph of triples
         if hasattr(results, 'type') and results.type in ('DESCRIBE', 'CONSTRUCT'):
@@ -1593,7 +1618,8 @@ def query_graph(sparql_query):
                 result_list.append(row_dict)
         else:
             # ASK query
-            result_list = [str(row) for row in results]
+            variables = ["answer"]
+            result_list = [{"answer": str(row)} for row in results]
 
         return {
             "success": True,

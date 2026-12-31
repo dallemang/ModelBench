@@ -13,6 +13,9 @@
  * placeholder node per type, such as "Listing (2)": double-clicking it shows them all, and
  * its own menu shows them one by one.
  *
+ * A single node can be hidden with the X that appears when the pointer is over it
+ * (explorer-hide.js), or from its menu.
+ *
  * Clicking a node or link shows it in the details panel (explorer-panel.js).
  *
  * Nodes can be styled by type: ms:style statements on classes, usually in a *.view.ttl file.
@@ -26,6 +29,7 @@ import { apiGet, apiPost } from './api.js';
 import { showResourceSummary, showPropertyDetails, showPlaceholderDetails, clearExplorerDetails } from './explorer-panel.js';
 import { openMenu, closeMenu } from './explorer-menu.js';
 import { showPins } from './explorer-pins.js';
+import { showHideButton } from './explorer-hide.js';
 import { positionsByRules } from './layout-rules.js';
 
 let cy = null;
@@ -301,6 +305,7 @@ function ensureCy() {
   });
 
   showPins(cy);
+  showHideButton(cy, hideNode);
   cy.on('dbltap', 'node', evt => toggleNode(evt.target));
   cy.on('cxttap', 'node', evt => openNodeMenu(evt.target, evt.renderedPosition));
   cy.on('tap', 'node, edge', evt => showSelection(evt.target));
@@ -388,7 +393,7 @@ async function getLayoutRules() {
 }
 
 // Pinning or unpinning is not a reason to move anything, so pins are left out
-const rulesText = rules => rules.filter(rule => rule.kind !== 'pin').map(rule => `${rule.text} ${rule.priority}`).join('\n');
+const rulesText = rules => rules.filter(rule => rule.kind !== 'pin').map(rule => `${rule.text} ${rule.priority} ${rule.gap}`).join('\n');
 
 /**
  * Get the layout rules again and, if they changed, move the nodes to follow them.
@@ -617,13 +622,14 @@ function linkTo(uri, { direction, predicate, predicate_label }, item) {
 }
 
 /**
- * Take the items whose links are now in the graph out of the placeholders. The links then
- * belong to the placeholder's resource too, as if they had been opened from it.
+ * Take the items whose links are now in the graph out of the placeholders, and put back those
+ * whose links are gone. The links in the graph then belong to the placeholder's resource too,
+ * as if they had been opened from it.
  */
 function updatePlaceholders() {
   cy.nodes('.placeholder').forEach(placeholder => {
-    const { owner, items, typeLabel, classStyle } = placeholder.data();
-    const left = items.filter(item => {
+    const { owner, items, allItems, typeLabel, classStyle } = placeholder.data();
+    const left = allItems.filter(item => {
       const edge = cy.getElementById(linkId(linkTo(owner, placeholder.data(), item)));
       if (edge.nonempty() && !edge.data('owners').includes(owner)) {
         edge.data('owners', [...edge.data('owners'), owner]);
@@ -632,7 +638,7 @@ function updatePlaceholders() {
     });
     if (left.length === 0) {
       placeholder.remove();
-    } else if (left.length < items.length) {
+    } else if (left.length !== items.length) {
       placeholder.data({ items: left, label: placeholderLabel(typeLabel, left) });
       restyle(placeholder, classStyle);
     }
@@ -653,8 +659,10 @@ async function openNodeMenu(node, renderedPosition) {
   showSelection(node);
 
   if (node.hasClass('placeholder')) {
-    openMenu(at, node.data('label'), node.data('items').map(item =>
-      ({ label: item.label, detail: item.uri, action: () => showItems(node, [item]) })));
+    openMenu(at, node.data('label'), [
+      ...node.data('items').map(item => ({ label: item.label, detail: item.uri, action: () => showItems(node, [item]) })),
+      { label: 'Hide', section: '', action: () => hideNode(node) }
+    ]);
     return;
   }
 
@@ -684,13 +692,11 @@ async function openNodeMenu(node, renderedPosition) {
         action: () => expandProperty(node, property)
       };
     }));
-  if (node.connectedEdges().some(edge => edge.data('owners').includes(uri))) {
+  const canCollapse = node.connectedEdges().some(edge => edge.data('owners').includes(uri));
+  if (canCollapse) {
     entries.push({ label: 'Collapse', section: '', action: () => { if (!busy) collapseNode(node); } });
   }
-  if (entries.length === 0) {
-    setStatus(`<strong>${escapeHtml(node.data('label'))}</strong> has no links to other resources.`);
-    return;
-  }
+  entries.push({ label: 'Hide', ...(!canCollapse && { section: '' }), action: () => hideNode(node) });
   openMenu(at, node.data('label'), entries);
 }
 
@@ -728,7 +734,7 @@ async function expandProperty(node, property) {
         const classStyle = class_styles[type];
         addNode(id, placeholderLabel(typeLabel, items), classStyle, { x: x + 120 * Math.cos(angle), y: y + 120 * Math.sin(angle) })
           .addClass('placeholder')
-          .data({ owner: uri, direction, predicate, predicate_label, type, typeLabel, items, classStyle });
+          .data({ owner: uri, direction, predicate, predicate_label, type, typeLabel, items, allItems: items, classStyle });
         const [source, target] = direction === 'out' ? [uri, id] : [id, uri];
         cy.add({
           group: 'edges',
@@ -788,6 +794,35 @@ function collapseNode(node) {
     }
   });
   pruneUnreachable();
+}
+
+/**
+ * Take one node out of the graph, with whatever was only there because of it. Nothing else
+ * moves. Double-clicking a node it was expanded from brings it back.
+ */
+function hideNode(node) {
+  if (busy || !node.inside()) return;
+  const uri = node.id();
+  // The nodes it was expanded from no longer show all their links, so they can be expanded again
+  node.connectedEdges().forEach(edge => edge.data('owners').filter(owner => owner !== uri).forEach(owner => {
+    expanded.delete(owner);
+    cy.getElementById(owner).removeClass('expanded');
+  }));
+  expanded.delete(uri);
+  cy.batch(() => {
+    node.remove();
+    if (seeds.delete(uri)) {
+      // What is still linked to something else stays, although the resource it all started from is gone
+      cy.elements().components().forEach(part => {
+        if (part.edges().nonempty() && !part.nodes().some(n => seeds.has(n.id()))) {
+          seeds.add(part.nodes().max(n => n.degree()).ele.id());
+        }
+      });
+    }
+    pruneUnreachable();
+    updatePlaceholders();
+  });
+  if (cy.$(':selected').empty()) showSelection(null);
 }
 
 /**

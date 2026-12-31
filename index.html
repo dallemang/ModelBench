@@ -426,6 +426,12 @@
       #explorer-layout-status { font-size: 12px; color: #8a5a00; white-space: pre-line; }
       #explorer-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; }
       #explorer-pins svg { position: absolute; left: 0; top: 0; width: 22px; height: 22px; transform-origin: 0 0; }
+      #explorer-hide {
+        position: absolute; left: 0; top: 0; z-index: 11; box-sizing: border-box; width: 18px; height: 18px; padding: 0;
+        border: 1px solid #888; border-radius: 50%; background: #fff; color: #444; font: bold 14px/15px sans-serif; cursor: pointer;
+      }
+      #explorer-hide[hidden] { display: none; }
+      #explorer-hide:hover { border-color: #c62828; background: #c62828; color: #fff; }
       #explorer-style-status {
         margin-left: auto;
         flex-shrink: 0;
@@ -958,7 +964,7 @@
                 <button onclick="fitExplorer()">Fit to Screen</button>
                 <button onclick="redoExplorerLayout()">Redo Layout</button>
                 <button onclick="clearExplorer()">Clear</button>
-                <span class="explorer-hint">Click a node or link for details. Double-click a node to expand or collapse its links (both directions; arrows show which way). Two-finger click (right-click) a node to pick one property. Add resources with "Open in Explorer" on an instance's details.</span>
+                <span class="explorer-hint">Click a node or link for details. Double-click a node to expand or collapse its links (both directions; arrows show which way). Two-finger click (right-click) a node to pick one property. Click the × on a node to hide it. Add resources with "Open in Explorer" on an instance's details.</span>
                 <span id="explorer-layout-status"></span>
                 <span id="explorer-style-status"></span>
               </div>

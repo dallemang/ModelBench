@@ -99,6 +99,8 @@ To show just one property, two-finger click the resource (right-click with a mou
 
 When a property has several values of the same type, a **placeholder** stands for them, such as "Listing (2)". It has the style of that class and looks like a stack. Double-click it to show all its items (100 at a time), or two-finger click it to take out one. Values that are already in the diagram are linked straight away.
 
+To hide a single node, move the pointer over it and click the **×** at its upper right, or choose **Hide** from its menu. Whatever was only expanded from it goes too, and nothing else moves. To bring it back, double-click the resource it was expanded from, or pick the property from that resource's menu.
+
 ## Details in the Explorer
 
 Click something in the Explorer, and the panel on the right describes it. The names in the panel link to the Class Hierarchy tab.

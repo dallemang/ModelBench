@@ -21,6 +21,22 @@ export function inBatch(cy, change) {
 }
 
 /**
+ * Shift new positions as a whole, so that some nodes stay where they are, on average.
+ * @param {Map} positions - by node id; changed in place
+ * @param {Object} nodes - the ones to keep in place
+ */
+export function shiftToKeep(positions, nodes) {
+  const shift = { x: 0, y: 0 };
+  nodes.forEach(node => ['x', 'y'].forEach(axis => {
+    shift[axis] += (node.position()[axis] - positions.get(node.id())[axis]) / nodes.length;
+  }));
+  positions.forEach(place => {
+    place.x += shift.x;
+    place.y += shift.y;
+  });
+}
+
+/**
  * @param {Object} cy - the graph
  * @param {Map} positions - where each node goes, by id
  * @returns {Promise} settled when the nodes have arrived

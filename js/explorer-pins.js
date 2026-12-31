@@ -1,5 +1,6 @@
 /**
- * Pin icons on the Explorer's pinned nodes (class "pinned"), drawn over the graph.
+ * Pin icons on the pinned nodes (class "pinned") of the Explorer or the Class Diagram, drawn
+ * over the graph.
  */
 
 import { onRender } from './glide.js';
@@ -11,8 +12,9 @@ const PIN = `<svg viewBox="0 0 24 24" aria-hidden="true">
 
 export function showPins(cy) {
   const layer = document.createElement('div');
-  layer.id = 'explorer-pins';
+  layer.className = 'pin-layer';
   cy.container().append(layer);
+  cy.on('destroy', () => layer.remove());
 
   onRender(cy, () => {
     const pinned = cy.nodes('.pinned');

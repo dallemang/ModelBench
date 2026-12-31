@@ -4,6 +4,7 @@ import { switchTab, resetLayout, fitToScreen, debugDiagramData, setLayoutType, s
 import { buildTreeHtml, selectClass, loadClassInstancesPage, openResource, openClassFromDetails, navigateBack, selectOntology, selectConcept, toggleNode, setTreeState, getClassData, getConceptData, resetConceptData, getNamespaces, countClasses } from './js/tree-builder.js';
 import { assignColorsToGraphs, resetGraphColors } from './js/color-utils.js';
 import { openInExplorer, fitExplorer, clearExplorer, refreshExplorerStyles, refreshExplorerLayout, redoExplorerLayout, showStyleStatus } from './js/explorer.js';
+import { refreshDiagramLayout } from './js/diagram-rules.js';
 import { isRdfFile, readFolder, watchFolder, stopWatchingFolders } from './js/folder-watch.js';
 
 // Helper function to render import details recursively
@@ -399,12 +400,21 @@ async function applyViewFileChanges(changes) {
       if (result.error) brokenViewFiles.set(change.path, result);
       else brokenViewFiles.delete(change.path);
     }
+    const broken = [...brokenViewFiles.values()];
     const ignored = await refreshExplorerStyles();
-    showStyleStatus([...brokenViewFiles.values()], ignored, await refreshExplorerLayout());
+    showStyleStatus(broken, ignored, await refreshExplorerLayout());
+    // This can take seconds in a big diagram, so the watcher doesn't wait for it
+    refreshDiagramLayout().then(layout => showDiagramStatus(broken, layout));
   } catch (error) {
     showStyleStatus([{ file: 'Styles', error: error.message }], []);
     throw error;  // so the watcher tries again
   }
+}
+
+/** Say in the Class Diagram's toolbar how a change to its layout rules went, if it concerns it. */
+function showDiagramStatus(broken, layout = {}) {
+  const concerned = broken.length || layout.moved || layout.invalid?.length;
+  showStyleStatus(concerned ? broken : null, [], layout, 'diagram-style-status');
 }
 
 async function loadFile() {
@@ -453,6 +463,7 @@ async function closeDataset() {
     stopWatchingFolders();
     brokenViewFiles.clear();
     showStyleStatus(null);
+    showDiagramStatus([]);
 
     // Call the backend to clear the dataset
     const response = await apiPost('/clear_dataset', {});

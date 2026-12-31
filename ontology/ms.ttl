@@ -123,12 +123,12 @@ Cytoscape's: "rectangle", "round-rectangle" (the default), "ellipse", "diamond",
 "triangle", "hexagon", "octagon", "star", "tag" and the others it lists. Added here:
 "square" and "circle", which have equal sides."""@en .
 
-# Layout rules: where the Explorer puts things
+# Layout rules: where the Explorer and the Class Diagram put things
 
 ms:Layout a owl:Class ;
     rdfs:label "layout rule"@en ;
     rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
-    rdfs:comment "One or more rules about where the Explorer puts nodes. Usually a blank node."@en .
+    rdfs:comment "One or more rules about where the Explorer or the Class Diagram puts nodes. Usually a blank node."@en .
 
 ms:layout a owl:AnnotationProperty ;
     rdfs:label "layout"@en ;
@@ -140,7 +140,21 @@ its subclasses) or a single resource. For example,
   rel:issues ms:layout [ ms:direction "right" ; ms:adjacent true ] .
 
 puts what is issued directly to the right of its issuer. Rules are followed as far as
-possible: where two contradict each other, the one with the higher ms:priority wins."""@en .
+possible: where two contradict each other, the one with the higher ms:priority wins.
+
+Rules about terms of OWL, RDFS and RDF are for the Class Diagram, where the nodes are instances
+of owl:Class, and all others are for the Explorer (see ms:view). For example,
+
+  rdfs:subClassOf ms:layout [ ms:direction "up" ] .
+
+puts subclasses below their superclasses."""@en .
+
+ms:view a owl:AnnotationProperty ;
+    rdfs:label "view"@en ;
+    rdfs:domain ms:Layout ; rdfs:isDefinedBy <https://www.workingontologist.com/ModelBench/> ;
+    rdfs:comment """Where a layout rule holds: "explorer" or "class-diagram"; give both for both. If not
+stated, rules about terms of OWL, RDFS and RDF hold in the Class Diagram and others in the
+Explorer, and ms:pinned holds in both."""@en .
 
 ms:direction a owl:AnnotationProperty ;
     rdfs:label "direction"@en ;

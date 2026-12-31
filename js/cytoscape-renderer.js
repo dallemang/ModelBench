@@ -5,6 +5,7 @@
 import { buildCytoscapeData } from './cytoscape-builder.js';
 import { buildCytoscapeDataWithRings } from './cytoscape-ring-builder.js';
 import { addClassExpressions } from './class-expressions.js';
+import { followRulesIn, redoDiagramLayout } from './diagram-rules.js';
 
 // Whether the Class Diagram's Restrictions box starts checked
 const SHOW_RESTRICTIONS_BY_DEFAULT = true;
@@ -228,7 +229,7 @@ export function createClassDiagram(hierarchy, layoutType = 'rings') {
       container: container,
       elements: allElements,
       style: getCytoscapeStyle(nodes),
-      layout: layoutConfig,
+      layout: { name: 'preset' },
       wheelSensitivity: 0.1,
       minZoom: 0.1,
       maxZoom: 3
@@ -244,6 +245,12 @@ export function createClassDiagram(hierarchy, layoutType = 'rings') {
 
   // Classes that only restrictions mention are hidden with them, handles included
   applyRestrictionVisibility();
+
+  // The layout rules start from the finished layout
+  const cy = cytoscapeInstance;
+  const layout = cy.layout(layoutConfig);
+  layout.one('layoutstop', () => { if (!cy.destroyed()) followRulesIn(cy, fitDiagram); });
+  layout.run();
 
   // Set up legend highlighting on node hover
   setupLegendHighlighting(cytoscapeInstance);
@@ -300,16 +307,10 @@ function applyRestrictionVisibility() {
 }
 
 /**
- * Reset diagram layout to original positions
+ * Lay the diagram out again, undoing any dragging
  */
 export function resetDiagramLayout() {
-  if (cytoscapeInstance) {
-    cytoscapeInstance.layout({
-      name: 'preset',
-      animate: true,
-      animationDuration: 1000
-    }).run();
-  }
+  if (cytoscapeInstance) redoDiagramLayout();
 }
 
 /**
@@ -746,21 +747,6 @@ function addEditingHandlers(cy) {
     });
   }
   
-  // Update handle positions when parent nodes move
-  function updateHandlePositions() {
-    cy.nodes('[type="handle"]').forEach(handle => {
-      const parentNodeId = handle.data('parentNode');
-      const parentNode = cy.getElementById(parentNodeId);
-      if (parentNode.length > 0) {
-        const parentPosition = parentNode.position();
-        handle.position({
-          x: parentPosition.x + 65,
-          y: parentPosition.y
-        });
-      }
-    });
-  }
-  
   // Create initial handles
   createHandles();
   
@@ -956,8 +942,9 @@ function addEditingHandlers(cy) {
   }
   
   // Update handle positions when nodes move
-  cy.on('position', '[type="class"]', function() {
-    updateHandlePositions();
+  cy.on('position', '[type="class"]', function(evt) {
+    const { x, y } = evt.target.position();
+    cy.getElementById(`handle_${evt.target.id()}`).position({ x: x + 65, y });
   });
 }
 

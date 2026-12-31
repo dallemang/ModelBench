@@ -8,6 +8,11 @@
 
 const SYMBOLS = { union: '\u222a', intersection: '\u2229', complement: '\u00ac', restriction: '' };
 const EQUIVALENT = '\u2261';
+const OWL = 'http://www.w3.org/2002/07/owl#';
+// What layout rules know the tiny nodes and the lines to their parts by
+const TERMS = {
+  union: OWL + 'unionOf', intersection: OWL + 'intersectionOf', complement: OWL + 'complementOf', restriction: OWL + 'Restriction'
+};
 const UNKNOWN_COLORS = { root: '#6C757D', descendant: '#6C757D', orphaned: '#6C757D' };
 
 const isCardinality = quantifier => quantifier.startsWith('[');
@@ -100,13 +105,13 @@ export function addClassExpressions(hierarchy, nodes, edges) {
       const side = (turn % 2 ? -1 : 1) * (60 + 40 * Math.floor(turn / 2));
       wanted = { x: start.x + dx / 2 - side * dy / length, y: start.y + dy / 2 + side * dx / length };
     }
-    const id = addNode({ id: `expression_node_${count++}`, label: SYMBOLS[expression.type], type: 'expression' }, wanted);
+    const id = addNode({ id: `expression_node_${count++}`, label: SYMBOLS[expression.type], type: 'expression', term: TERMS[expression.type] }, wanted);
     if (expression.type === 'restriction') {
       addRestriction(id, expression);
     } else {
       expression.members.forEach(member => {
         if (member.type === 'restriction') addRestriction(id, member);
-        else addEdge(id, nodeFor(member, id), '');
+        else addEdge(id, nodeFor(member, id), '', 'property', { predicate: TERMS[expression.type] });
       });
     }
     return id;
@@ -124,7 +129,7 @@ export function addClassExpressions(hierarchy, nodes, edges) {
       if (expression.type === 'restriction') {
         addRestriction(node.uri, expression, equivalent ? `${EQUIVALENT} ` : '');
       } else if (equivalent) {
-        addEdge(node.uri, nodeFor(expression, node.uri), EQUIVALENT);
+        addEdge(node.uri, nodeFor(expression, node.uri), EQUIVALENT, 'property', { predicate: OWL + 'equivalentClass' });
       } else {
         addEdge(node.uri, nodeFor(expression, node.uri), 'subClassOf', 'subclass');
       }

@@ -1,5 +1,5 @@
 /**
- * Layout rules for the Explorer (ms:layout, see ontology/ms.ttl).
+ * Layout rules for the Explorer and the Class Diagram (ms:layout, see ontology/ms.ttl).
  *
  * The rules become constraints on the x and y of pairs of nodes. They are taken in order of
  * priority, and a constraint that contradicts the ones before it, or would put one node on top
@@ -120,21 +120,32 @@ class Constraints {
 }
 
 /**
+ * The rules as text, to notice when they change. Pinning or unpinning is not a reason to move
+ * anything, so pins are left out.
+ */
+export const rulesText = rules => rules.filter(rule => rule.kind !== 'pin')
+  .map(rule => `${rule.text} ${rule.priority} ${rule.gap}`).join('\n');
+
+/**
  * Positions for all nodes that follow the rules.
- * @param {Object} cy - the graph
+ * @param {{nodes: function, edges: function}} graph - a Cytoscape graph, or part of one. Its nodes
+ *   have their size as data (w and h), and its edges their predicate
  * @param {Object[]} rules - from /layout_rules
+ * @param {Object} [options]
+ * @param {function} [options.labelOf] - the label that an edge shows
+ * @param {Map} [options.start] - positions to start from, by node id, instead of the current ones
  * @returns {{positions: Map, unmet: string[], idle: string[]}} the position of each node id, the
  *   rules that could not be followed everywhere, and the rules that are about nothing in the graph
  */
-export function positionsByRules(cy, rules) {
-  const elements = cy.nodes().toArray();
+export function positionsByRules(graph, rules, { labelOf = edge => edge.data('label'), start = new Map() } = {}) {
+  const elements = graph.nodes().toArray();
   const index = new Map(elements.map((node, i) => [node.id(), i]));
   const width = elements.map(node => node.data('w'));
   const height = elements.map(node => node.data('h'));
   const pinned = new Set(rules.filter(rule => rule.kind === 'pin').flatMap(rule => rule.nodes));
-  const links = cy.edges().filter(edge => edge.source().id() !== edge.target().id()).map(edge => ({
+  const links = graph.edges().filter(edge => edge.source().id() !== edge.target().id()).map(edge => ({
     source: index.get(edge.source().id()), target: index.get(edge.target().id()),
-    predicate: edge.data('predicate'), labelWidth: (edge.data('label') || '').length * CHAR_WIDTH + 40
+    predicate: edge.data('predicate'), labelWidth: (labelOf(edge) || '').length * CHAR_WIDTH + 40
   }));
   const labelBetween = new Map();
   links.forEach(({ source, target, labelWidth }) => [[source, target], [target, source]].forEach(pair => {
@@ -234,10 +245,12 @@ export function positionsByRules(cy, rules) {
     });
 
   const nodes = elements.map((node, i) => ({
-    ...node.position(), width: width[i] + MARGIN, height: height[i] + MARGIN,
+    ...(!pinned.has(node.id()) && start.get(node.id()) || node.position()), width: width[i] + MARGIN, height: height[i] + MARGIN,
     ...(pinned.has(node.id()) && { fixed: 1, fixedWeight: 1e6 })
   }));
-  const solve = () => new cola.Layout()
+  // Fewer steps in a big diagram, where each takes longer
+  const steps = count => Math.max(5, Math.round(count * Math.min(1, 150 / nodes.length)));
+  const solve = (free = 20, ruled = 30, apart = 100) => new cola.Layout()
     .nodes(nodes)
     .links(links.map(({ source, target, labelWidth }) => ({
       source, target,
@@ -249,7 +262,7 @@ export function positionsByRules(cy, rules) {
       .map(({ axis, a, b, gap, exact }) => ({ axis, left: a, right: b, gap, equality: exact })))
     .avoidOverlaps(true)
     .handleDisconnected(false)
-    .start(20, 30, 100, 0, false, false);
+    .start(free && steps(free), ruled && steps(ruled), steps(apart), 0, false, false);
   solve();
 
   // Space out the nodes that share a side, in the order they are in now, centered on the one they
@@ -293,7 +306,8 @@ export function positionsByRules(cy, rules) {
       .sort((one, other) => one.move - other.move)
       .some(({ move, ...apart }) => constraints.add([apart])));
     if (!separated.length) break;
-    solve();
+    if (nodes.length <= 150) solve();
+    else solve(0, 0);
   }
 
   moveApart(nodes, elements.map((node, i) => pinned.has(node.id()) ? []

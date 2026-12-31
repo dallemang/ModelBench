@@ -29,9 +29,9 @@ import { apiGet, apiPost } from './api.js';
 import { showResourceSummary, showPropertyDetails, showPlaceholderDetails, clearExplorerDetails } from './explorer-panel.js';
 import { openMenu, closeMenu } from './explorer-menu.js';
 import { showPins } from './explorer-pins.js';
-import { glide, inBatch } from './glide.js';
+import { glide, inBatch, shiftToKeep } from './glide.js';
 import { showHideButton } from './explorer-hide.js';
-import { positionsByRules } from './layout-rules.js';
+import { positionsByRules, rulesText } from './layout-rules.js';
 
 let cy = null;
 const seeds = new Set();     // node ids (URIs) added via openInExplorer
@@ -393,9 +393,6 @@ async function getLayoutRules() {
   return result;
 }
 
-// Pinning or unpinning is not a reason to move anything, so pins are left out
-const rulesText = rules => rules.filter(rule => rule.kind !== 'pin').map(rule => `${rule.text} ${rule.priority} ${rule.gap}`).join('\n');
-
 /**
  * Get the layout rules again and, if they changed, move the nodes to follow them.
  * @returns {{moved: boolean, invalid: string[], idle: string[]}} whether the rules changed,
@@ -462,9 +459,10 @@ function keepInView() {
  * @param {{file, error}[]|null} errors - files that could not be used; null clears the message
  * @param {string[]} ignored - style values that aren't valid
  * @param {Object} layout - what refreshExplorerLayout() returned
+ * @param {string} id - of the element to say it in
  */
-export function showStyleStatus(errors, ignored = [], { moved = false, invalid = [], idle = [] } = {}) {
-  const el = document.getElementById('explorer-style-status');
+export function showStyleStatus(errors, ignored = [], { moved = false, invalid = [], idle = [] } = {}, id = 'explorer-style-status') {
+  const el = document.getElementById(id);
   if (!el) return;
   const problems = (errors || []).map(e => `${e.file}: ${e.error} (its previous styles are kept)`);
   if (ignored.length) problems.push(`Not a valid value, ignored: ${ignored.join(', ')}`);
@@ -887,18 +885,7 @@ async function relayout(anchor) {
   showLayoutStatus(problem || (unmet.length ? `Layout rules not fully followed: ${unmet.join('; ')}` : ''));
 
   // Shift the whole result to keep the anchor, or else the middle of the graph, in place
-  const shift = { x: 0, y: 0 };
-  if (cy.nodes('.pinned').empty()) {
-    const still = anchor?.inside() ? anchor : cy.nodes();
-    still.forEach(n => {
-      shift.x += (n.position().x - positions.get(n.id()).x) / still.length;
-      shift.y += (n.position().y - positions.get(n.id()).y) / still.length;
-    });
-  }
-  positions.forEach(place => {
-    place.x += shift.x;
-    place.y += shift.y;
-  });
+  if (cy.nodes('.pinned').empty()) shiftToKeep(positions, anchor?.inside() ? anchor : cy.nodes());
   await glide(cy, positions);
   return idle;
 }

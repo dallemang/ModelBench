@@ -174,6 +174,24 @@ The Explorer follows the rules whenever you add or expand something. In a watche
 
 If rules contradict each other, or would put nodes on top of each other, each is followed as far as the others allow, and the toolbar names the ones that were not fully followed. Give a rule `ms:priority` with a higher number to let it win.
 
+## Layout rules for the Class Diagram
+
+The Class Diagram follows the same kind of rules, in the same view files. There, the nodes are instances of `owl:Class`, so the rules are about the terms of OWL and RDFS:
+
+```turtle
+rdfs:subClassOf     ms:layout [ ms:direction "up" ] .
+owl:unionOf         ms:layout [ ms:left-of owl:Class ] .
+owl:ObjectProperty  ms:layout [ ms:direction "right" ; ms:priority -1 ] .
+rel:issues          ms:layout [ ms:direction "right" ; ms:view "class-diagram" ] .
+```
+
+- **Subclasses:** the first rule puts subclasses below their superclasses, because the lines run from the subclass up.
+- **Unions and intersections:** in rules that place nodes, `owl:unionOf`, `owl:intersectionOf` and `owl:complementOf` stand for the tiny **∪**, **∩** and **¬** nodes. The second rule puts each union left of the classes it is linked to. With `ms:direction`, they stand for the lines to the parts.
+- **Properties:** `owl:ObjectProperty` stands for the lines of all object properties, restrictions included.
+- **Which diagram:** rules about terms of OWL, RDFS and RDF are for the Class Diagram, and all others are for the Explorer. To use a rule elsewhere, state `ms:view "class-diagram"` or `ms:view "explorer"` (or both). A pin holds in both.
+
+The rules start from the layout chosen in the toolbar. Without any, the diagram stays as that layout made it. **Redo Layout** goes back to it, undoing any dragging, and applies the rules again. A diagram of many hundreds of classes can take several seconds.
+
 ## Names
 
 Everywhere OntoBench shows a resource (class tree, SKOS tree, instance lists, resource pages, the Explorer, property names), it picks the name the same way:

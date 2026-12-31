@@ -1291,10 +1291,17 @@ LAYOUT_VALUES = {
     "side": ("top", "bottom", "left", "right"),
 }
 
-def get_layout_rules(nodes):
-    """The layout rules (ms:layout, see ontology/ms.ttl) as they apply to the Explorer's nodes.
+# Rules about terms of these vocabularies are for the Class Diagram, all others for the Explorer,
+# unless a rule has an ms:view
+MODELING_VOCABULARIES = (str(OWL), str(RDFS), str(RDF))
+LAYOUT_VIEWS = ("explorer", "class-diagram")
 
-    `nodes` is {node id: class of a placeholder's items, or None if the id is a resource URI}.
+def get_layout_rules(nodes, view="explorer"):
+    """The layout rules (ms:layout, see ontology/ms.ttl) as they apply to a diagram's nodes.
+
+    `nodes` is {node id: None if the id is a resource URI, else a class that the node counts as an
+    instance of}: the class of a placeholder's items in the Explorer; in the Class Diagram
+    owl:unionOf and the like for the tiny nodes. `view` is "explorer" or "class-diagram".
     Each rule has a kind, a text that describes it, and the ids of the nodes it is about.
     `invalid` lists the statements that could not be used.
     """
@@ -1306,6 +1313,8 @@ def get_layout_rules(nodes):
         for t in types - superclasses.keys():
             superclasses[t] = get_superclasses(t)
         types_of[node] = types.union(*(superclasses[t] for t in types))
+        if view == "class-diagram" and not placeholder_type:
+            types_of[node].add(OWL.Class)  # also one that is only mentioned, or is an rdfs:Class
 
     def members(term):
         """The nodes a term stands for: the resource itself, or the instances of a class."""
@@ -1338,6 +1347,13 @@ def get_layout_rules(nodes):
             if p.startswith(MS):
                 given.setdefault(str(p)[len(MS):], []).append(value)
 
+        about_modeling = str(subject).startswith(MODELING_VOCABULARIES)
+        views = {str(v) for v in given.get("view", [])}
+        invalid += [f'ms:view "{v}" on {name}' for v in views.difference(LAYOUT_VIEWS)]
+        in_view = view in views if views else about_modeling == (view == "class-diagram")
+        if not in_view and (views or "pinned" not in given):
+            continue
+
         def one(key):
             """The value of a key that takes one of a few words."""
             value = str(min(given[key], key=str))
@@ -1360,10 +1376,15 @@ def get_layout_rules(nodes):
         except ValueError:
             gap = None
             invalid.append(f'ms:gap on {name}')
-        directly = "directly " if true("adjacent") else ""
 
         def add(kind, text, **rule):
             rules.append({"kind": kind, "text": text, "priority": priority, "gap": gap, **rule})
+
+        if true("pinned"):
+            add("pin", f"{name} pinned", nodes=[n for n in nodes if n == str(subject)])
+        if not in_view:  # a pin holds in both
+            continue
+        directly = "directly " if true("adjacent") else ""
 
         for key, words in LAYOUT_RELATIONS.items():
             for other in given.get(key, []):
@@ -1379,7 +1400,10 @@ def get_layout_rules(nodes):
                         groups=in_order(members(subject), prop))
         elif "direction" in given and one("direction"):
             predicates = {subject}
-            queue = [subject]
+            if about_modeling:  # such as owl:ObjectProperty, for all properties of that type
+                predicates.update(p for p, _, _, _ in current_dataset.quads((None, RDF.type, subject, None))
+                                  if isinstance(p, URIRef))
+            queue = list(predicates)
             while queue:
                 for p, _, _, _ in current_dataset.quads((None, RDFS.subPropertyOf, queue.pop(), None)):
                     if p not in predicates:
@@ -1391,10 +1415,8 @@ def get_layout_rules(nodes):
             add("align", f"{name} in a {one('align')}", direction=one("align"), nodes=members(subject))
         if "side" in given and one("side"):
             add("side", f"{name} at the {one('side')}", direction=one("side"), nodes=members(subject))
-        if true("pinned"):
-            add("pin", f"{name} pinned", nodes=[n for n in nodes if n == str(subject)])
 
-        known = {*LAYOUT_RELATIONS, *LAYOUT_VALUES, "order-by", "adjacent", "gap", "pinned", "priority"}
+        known = {*LAYOUT_RELATIONS, *LAYOUT_VALUES, "order-by", "adjacent", "gap", "pinned", "priority", "view"}
         invalid += [f"ms:{key} on {name}" for key in given if key not in known]
 
     return {"rules": sorted(rules, key=lambda r: (-r["priority"], r["text"])), "invalid": sorted(set(invalid))}

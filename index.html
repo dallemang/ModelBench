@@ -423,16 +423,16 @@
         font-size: 12px;
         color: #666;
       }
-      #explorer-layout-status { font-size: 12px; color: #8a5a00; white-space: pre-line; }
-      #explorer-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; }
-      #explorer-pins svg { position: absolute; left: 0; top: 0; width: 22px; height: 22px; transform-origin: 0 0; }
+      #explorer-layout-status, #diagram-layout-status { font-size: 12px; color: #8a5a00; white-space: pre-line; }
+      .pin-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 10; }
+      .pin-layer svg { position: absolute; left: 0; top: 0; width: 22px; height: 22px; transform-origin: 0 0; }
       #explorer-hide {
         position: absolute; left: 0; top: 0; z-index: 11; box-sizing: border-box; width: 18px; height: 18px; padding: 0;
         border: 1px solid #888; border-radius: 50%; background: #fff; color: #444; font: bold 14px/15px sans-serif; cursor: pointer;
       }
       #explorer-hide[hidden] { display: none; }
       #explorer-hide:hover { border-color: #c62828; background: #c62828; color: #fff; }
-      #explorer-style-status {
+      #explorer-style-status, #diagram-style-status {
         margin-left: auto;
         flex-shrink: 0;
         max-width: 45%;
@@ -443,7 +443,7 @@
         white-space: pre-wrap;
         overflow-wrap: anywhere;
       }
-      #explorer-style-status.error {
+      #explorer-style-status.error, #diagram-style-status.error {
         color: #c62828;
       }
       #explorer-status {
@@ -940,7 +940,7 @@
           <div id="tab-diagram" class="tab-pane">
             <div id="class-diagram-container">
               <div id="diagram-toolbar">
-                <button onclick="resetDiagramLayout()">Reset Layout</button>
+                <button onclick="resetDiagramLayout()">Redo Layout</button>
                 <button onclick="fitDiagram()">Fit to Screen</button>
                 <label for="layout-select" style="font-size:13px;">Layout:</label>
                 <select id="layout-select" onchange="setLayoutType(this.value)" style="font-size:13px; padding:3px 6px;">
@@ -951,6 +951,8 @@
                 <label style="font-size:13px;"><input type="checkbox" id="show-restrictions" onchange="toggleRestrictions(this.checked)"> Restrictions</label>
                 <button onclick="toggleDarkMode()">Dark Mode</button>
                 <button onclick="debugDiagramData()">Debug Data</button>
+                <span id="diagram-layout-status"></span>
+                <span id="diagram-style-status"></span>
               </div>
               <div id="diagram-legend"></div>
               <div id="cytoscape-container"></div>

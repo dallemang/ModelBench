@@ -96,7 +96,8 @@ class NodeStylesRequest(BaseModel):
     classes: List[str] = []
 
 class LayoutRulesRequest(BaseModel):
-    nodes: Dict[str, Optional[str]]  # node id -> class, for placeholders
+    nodes: Dict[str, Optional[str]]  # node id -> class, for nodes that aren't a resource
+    view: str = "explorer"  # or "class-diagram"
 
 class AddTripleRequest(BaseModel):
     subject: str
@@ -315,10 +316,10 @@ def node_styles_endpoint(request: NodeStylesRequest):
 
 @app.post("/layout_rules")
 def layout_rules_endpoint(request: LayoutRulesRequest):
-    """The layout rules in the view files, as they apply to the Explorer's nodes"""
+    """The layout rules in the view files, as they apply to the nodes of the Explorer or the Class Diagram"""
     if main.current_dataset is None:
         raise HTTPException(status_code=400, detail="No dataset currently loaded")
-    return get_layout_rules(request.nodes)
+    return get_layout_rules(request.nodes, request.view)
 
 @app.get("/hierarchy")
 def get_current_hierarchy():

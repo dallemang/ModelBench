@@ -280,12 +280,37 @@ export function positionsByRules(cy, rules) {
     if (clearPlace(nodes, node, middle, width, height)) nodes[node][across] = middle[across];
   });
 
+  // Nodes that rules hold in place can still be on top of each other. Keep them apart by rules too,
+  // on the axis where they overlap least, or else the other.
+  for (let round = 0; round < 5; round++) {
+    const separated = overlappingPairs(nodes, width, height).filter(([a, b]) => ['x', 'y']
+      .map(axis => {
+        const size = axis === 'x' ? width : height;
+        const [first, second] = nodes[a][axis] <= nodes[b][axis] ? [a, b] : [b, a];
+        const gap = (size[a] + size[b]) / 2 + MARGIN / 2;
+        return { axis, a: first, b: second, gap, move: gap - (nodes[second][axis] - nodes[first][axis]) };
+      })
+      .sort((one, other) => one.move - other.move)
+      .some(({ move, ...apart }) => constraints.add([apart])));
+    if (!separated.length) break;
+    solve();
+  }
+
   moveApart(nodes, elements.map((node, i) => pinned.has(node.id()) ? []
     : ['x', 'y'].filter(axis => !constraints.list.some(c => c.axis === axis && (c.a === i || c.b === i)))), width, height);
 
   const positions = new Map(elements.map((node, i) =>
     [node.id(), pinned.has(node.id()) ? { ...node.position() } : { x: nodes[i].x, y: nodes[i].y }]));
   return { positions, unmet, idle };
+}
+
+/** Every two nodes that are on top of each other. */
+function overlappingPairs(nodes, width, height) {
+  return nodes.flatMap((node, i) => nodes.slice(i + 1)
+    .map((_, k) => i + 1 + k)
+    .filter(j => Math.abs(nodes[j].x - node.x) < (width[i] + width[j]) / 2 - 1
+      && Math.abs(nodes[j].y - node.y) < (height[i] + height[j]) / 2 - 1)
+    .map(j => [i, j]));
 }
 
 /** Whether node i would be clear of all the others at the given place. */

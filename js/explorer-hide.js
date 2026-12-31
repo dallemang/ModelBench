@@ -3,6 +3,8 @@
  * pointer is over the node, and stays a moment longer so that it can be reached.
  */
 
+import { onRender } from './glide.js';
+
 const SIZE = 18;     // as in index.html
 const LINGER = 400;  // ms
 
@@ -59,7 +61,7 @@ export function showHideButton(cy, hide) {
   cy.on('mouseout', 'node', leave);
   cy.on('grab', 'node', () => show(null));
   cy.on('free', 'node', event => show(event.target));
-  cy.on('render', place);
+  onRender(cy, place);
   button.addEventListener('mouseenter', () => clearTimeout(timer));
   button.addEventListener('mouseleave', leave);
   // Cytoscape would take these for clicks on the graph

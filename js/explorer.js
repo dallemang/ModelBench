@@ -29,6 +29,7 @@ import { apiGet, apiPost } from './api.js';
 import { showResourceSummary, showPropertyDetails, showPlaceholderDetails, clearExplorerDetails } from './explorer-panel.js';
 import { openMenu, closeMenu } from './explorer-menu.js';
 import { showPins } from './explorer-pins.js';
+import { glide, inBatch } from './glide.js';
 import { showHideButton } from './explorer-hide.js';
 import { positionsByRules } from './layout-rules.js';
 
@@ -372,7 +373,7 @@ export async function refreshExplorerStyles() {
     classes: cy.nodes('.placeholder').map(n => n.data('type')).filter(Boolean)
   });
   ignoredValues.clear();
-  cy.batch(() => cy.nodes().forEach(node => {
+  inBatch(cy, () => cy.nodes().forEach(node => {
     const style = isPlaceholder(node) ? class_styles[node.data('type')] : styles[node.id()];
     if (isPlaceholder(node)) node.data('classStyle', style);
     restyle(node, style);
@@ -388,7 +389,7 @@ async function getLayoutRules() {
     nodes: Object.fromEntries(cy.nodes().map(n => [n.id(), n.data('type') || null]))
   });
   const pinned = new Set(result.rules.filter(rule => rule.kind === 'pin').flatMap(rule => rule.nodes));
-  cy.batch(() => cy.nodes().forEach(node => { node.toggleClass('pinned', pinned.has(node.id())); }));
+  inBatch(cy, () => cy.nodes().forEach(node => { node.toggleClass('pinned', pinned.has(node.id())); }));
   return result;
 }
 
@@ -420,14 +421,33 @@ export async function refreshExplorerLayout() {
  * Lay out the graph again as it is, for example after unpinning or dragging nodes.
  */
 export async function redoExplorerLayout() {
-  if (busy || !cy || cy.nodes().empty()) return;
+  if (!cy || cy.nodes().empty()) return;
+  if (busy) {
+    showLayoutStatus('Still busy with the last change. Try Redo Layout again in a moment.');
+    return;
+  }
   busy = true;
   try {
+    showLayoutStatus('Redoing the layout…');
     await relayout();
     keepInView();
+    const status = document.getElementById('explorer-layout-status');
+    if (!status.textContent) {
+      const text = rulesInUse
+        ? `Layout redone ${new Date().toLocaleTimeString()}, following every layout rule.`
+        : `Layout redone ${new Date().toLocaleTimeString()}. No layout rules are loaded.`;
+      showLayoutStatus(text);
+      setTimeout(() => { if (status.textContent === text) showLayoutStatus(''); }, 6000);
+    }
+  } catch (error) {
+    showLayoutStatus(`Could not redo the layout: ${error.message || error}`);
   } finally {
     busy = false;
   }
+}
+
+function showLayoutStatus(text) {
+  document.getElementById('explorer-layout-status').textContent = text;
 }
 
 /** Fit the graph on screen if part of it is outside. */
@@ -534,37 +554,34 @@ async function toggleNode(node) {
 async function expandNode(node) {
   busy = true;
   const uri = node.id();
-  let data;
   try {
-    data = await apiGet(`/resource_links?uri=${encodeURIComponent(uri)}&limit=${LINK_LIMIT}`);
+    const data = await apiGet(`/resource_links?uri=${encodeURIComponent(uri)}&limit=${LINK_LIMIT}`);
+    if (!node.inside()) return;  // cleared meanwhile
+
+    expanded.add(uri);
+    node.addClass('expanded');
+    if (data.links.length === 0) {
+      setStatus(`<strong>${escapeHtml(data.label)}</strong> has no links to other resources.`);
+      return;
+    }
+
+    addLinks(uri, data.links, data.styles, node.position());
+
+    const notes = [];
+    const shownOut = data.links.filter(l => l.direction === 'out').length;
+    const shownIn = data.links.length - shownOut;
+    if (data.outbound_total > shownOut) notes.push(`${shownOut} of ${data.outbound_total.toLocaleString()} outbound`);
+    if (data.inbound_total > shownIn) notes.push(`${shownIn} of ${data.inbound_total.toLocaleString()} inbound`);
+    if (notes.length) {
+      setStatus(`Showing ${notes.join(' and ')} links for <strong>${escapeHtml(data.label)}</strong>.`);
+    }
+
+    await relayout(node);
   } catch (error) {
     setStatus(`<span style="color:#dc3545;">Could not expand: ${escapeHtml(String(error.message || error))}</span>`);
+  } finally {
     busy = false;
-    return;
   }
-
-  expanded.add(uri);
-  node.addClass('expanded');
-
-  if (data.links.length === 0) {
-    setStatus(`<strong>${escapeHtml(data.label)}</strong> has no links to other resources.`);
-    busy = false;
-    return;
-  }
-
-  addLinks(uri, data.links, data.styles, node.position());
-
-  const notes = [];
-  const shownOut = data.links.filter(l => l.direction === 'out').length;
-  const shownIn = data.links.length - shownOut;
-  if (data.outbound_total > shownOut) notes.push(`${shownOut} of ${data.outbound_total.toLocaleString()} outbound`);
-  if (data.inbound_total > shownIn) notes.push(`${shownIn} of ${data.inbound_total.toLocaleString()} inbound`);
-  if (notes.length) {
-    setStatus(`Showing ${notes.join(' and ')} links for <strong>${escapeHtml(data.label)}</strong>.`);
-  }
-
-  await relayout(node);
-  busy = false;
 }
 
 /**
@@ -583,7 +600,7 @@ function addLinks(uri, links, styles, center) {
   const newUris = [...new Set(others.map(o => o.uri))].filter(u => cy.getElementById(u).empty());
   const radius = 120 + newUris.length * 6;
 
-  cy.batch(() => {
+  inBatch(cy, () => {
     links.forEach((link, idx) => {
       const other = others[idx];
       if (cy.getElementById(other.uri).empty()) {
@@ -726,7 +743,7 @@ async function expandProperty(node, property) {
     if (!node.inside()) return;  // cleared meanwhile
 
     const { x, y } = node.position();
-    cy.batch(() => {
+    inBatch(cy, () => {
       placeholders.forEach(({ type, typeLabel, items }, i) => {
         const id = ['placeholder', uri, direction, predicate, type].join('\u0000');
         if (cy.getElementById(id).nonempty()) return;
@@ -809,7 +826,7 @@ function hideNode(node) {
     cy.getElementById(owner).removeClass('expanded');
   }));
   expanded.delete(uri);
-  cy.batch(() => {
+  inBatch(cy, () => {
     node.remove();
     if (seeds.delete(uri)) {
       // What is still linked to something else stays, although the resource it all started from is gone
@@ -854,10 +871,12 @@ function pruneUnreachable() {
  */
 async function relayout(anchor) {
   let rules = [];
+  let problem = '';
   try {
-    ({ rules } = await getLayoutRules());
+    ({ rules } = await getLayoutRules().catch(getLayoutRules));  // once more if it fails
   } catch (error) {
     console.warn('Could not get the layout rules:', error);
+    problem = `Could not get the layout rules (${error.message || error}), so this layout is without them. Try Redo Layout.`;
   }
   if (cy.nodes().empty()) return [];  // cleared meanwhile
 
@@ -865,8 +884,7 @@ async function relayout(anchor) {
     ? positionsByRules(cy, rules)
     : { positions: await cosePositions(), unmet: [], idle: [] };
   rulesInUse = rulesText(rules);
-  document.getElementById('explorer-layout-status').textContent =
-    unmet.length ? `Layout rules not fully followed: ${unmet.join('; ')}` : '';
+  showLayoutStatus(problem || (unmet.length ? `Layout rules not fully followed: ${unmet.join('; ')}` : ''));
 
   // Shift the whole result to keep the anchor, or else the middle of the graph, in place
   const shift = { x: 0, y: 0 };
@@ -877,11 +895,11 @@ async function relayout(anchor) {
       shift.y += (n.position().y - positions.get(n.id()).y) / still.length;
     });
   }
-  const animations = cy.nodes().map(n => {
-    const { x, y } = positions.get(n.id());
-    return n.animation({ position: { x: x + shift.x, y: y + shift.y } }, { duration: 350, easing: 'ease-out' }).play().promise();
+  positions.forEach(place => {
+    place.x += shift.x;
+    place.y += shift.y;
   });
-  await Promise.all(animations);
+  await glide(cy, positions);
   return idle;
 }
 
@@ -911,7 +929,7 @@ async function cosePositions() {
   await done;
 
   const positions = new Map(cy.nodes().map(n => [n.id(), { ...n.position() }]));
-  cy.batch(() => cy.nodes().forEach(n => n.position(start.get(n.id()))));
+  inBatch(cy, () => cy.nodes().forEach(n => n.position(start.get(n.id()))));
   return positions;
 }
 
@@ -932,7 +950,7 @@ export function clearExplorer() {
   busy = false;
   closeMenu();
   rulesInUse = '';
-  document.getElementById('explorer-layout-status').textContent = '';
+  showLayoutStatus('');
   if (cy) cy.elements().remove();
   showSelection(null);
 }
